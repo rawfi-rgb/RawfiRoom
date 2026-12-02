@@ -215,6 +215,7 @@ async function join(roomId, name, hostKey, wantMode) {
   if (app.settings.dawId) openDaw(app.settings.dawId);
   app.midi = new MidiIO();
 
+  setupTablet();
   buildTabs();
   initClock();
   initRecorder();
@@ -409,6 +410,21 @@ function initTopbar() {
   };
   // 나가기 = 수업 마치기: "기록을 저장할까요?" 안내 후 나감
   $('#btnLeave').onclick = () => (app.archive ? app.archive.endFlow() : app.leave());
+}
+
+// iPad 등 터치 태블릿: 큰 터치 영역, 처음엔 '탭 크게'(악보 넓게 + 떠 있는 영상) 모드
+function setupTablet() {
+  const ipadOS = navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent); // iPad는 맥처럼 보고함
+  const tablet = ipadOS || /iPad|Android(?!.*Mobile)/.test(navigator.userAgent) || matchMedia('(pointer: coarse) and (min-width: 701px)').matches;
+  document.body.classList.toggle('tablet', tablet);
+  app.tablet = tablet;
+  if (!tablet) return;
+  if (!store.get('lr.tabletInit', false)) { setSetting('focus', true); store.set('lr.tabletInit', true); }
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (!standalone && !store.get('lr.a2hsTip', false)) {
+    store.set('lr.a2hsTip', true);
+    setTimeout(() => toast('iPad 팁: Safari 공유 버튼 → "홈 화면에 추가"를 하면 주소창 없이 앱처럼 전체 화면으로 써요', { timeout: 12000 }), 4000);
+  }
 }
 
 // 수업 중 화면 꺼짐 방지(iPad·노트북) + 실수로 창을 닫을 때 확인

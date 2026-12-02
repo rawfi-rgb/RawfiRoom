@@ -724,3 +724,34 @@ body[data-role="teacher"] .week-chip { cursor: pointer; }
   .tb-right::-webkit-scrollbar { display: none; }
   .tb-right .end-btn { margin-left: auto; }
 }
+
+/* ════════ iPad (터치 태블릿) ════════
+   손가락으로 누르기 쉬운 크기(44~58px), 길게 눌러도 메뉴가 뜨지 않게,
+   '탭 크게' 모드에선 영상은 오른쪽 위 작은 창, 장치 버튼은 엄지가 닿는 아래 떠 있는 캡슐로. */
+body.tablet button, body.tablet .rail, body.tablet .topbar { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+body.tablet .input, body.tablet .select, body.tablet textarea { font-size: 16px; }
+body.tablet .rail { gap: 8px; }
+body.tablet .rail .tab { width: 58px; height: 58px; min-height: 58px; }
+body.tablet .rail .tab .tab-label { font-size: 11px; }
+body.tablet .topbar { min-height: 66px; }
+body.tablet .tb-right { gap: 8px; }
+body.tablet .tb-right .btn.sm { height: 44px; min-height: 44px; }
+body.tablet .tb-right .icon-only { width: 44px; }
+body.tablet .btn.sm { min-height: 42px; }
+body.tablet .icon-btn, body.tablet .icon-btn.sm { width: 44px; height: 44px; }
+body.tablet .tool-btn { width: 44px; height: 44px; }
+body.tablet .chip { min-height: 38px; }
+body.tablet .menu-item { min-height: 48px; }
+body.tablet .ctrl { width: 52px; height: 52px; border-radius: 14px; }
+body.tablet .ctrl.unsupported { display: none; } /* iPad 브라우저는 화면 공유 불가 */
+body.tablet .pal-item { min-height: 48px; }
+
+/* 탭 크게(포커스) 모드 */
+body.tablet .room.focus .stage { top: auto; right: 16px; bottom: calc(var(--dock-h) + 16px); width: 248px; height: 168px; padding: 6px; border-radius: 16px; }
+body.tablet .room.focus .controls { position: fixed; left: calc(50% + 34px); transform: translateX(-50%); bottom: calc(var(--dock-h) + 16px); z-index: 45;
+  gap: 8px; padding: 8px; border-radius: 20px; background: rgba(20,20,23,.96); border: 1px solid var(--line2); box-shadow: 0 16px 40px rgba(0,0,0,.5); backdrop-filter: blur(12px); }
+body.tablet .room.focus .ctrl { width: 52px; height: 52px; }
+body.tablet .room.focus .player { bottom: calc(var(--dock-h) + 96px); }
+body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-view { padding-bottom: 96px; }
+@media (max-width: 700px) { body.tablet .room.focus .controls { left: 50%; } }
+@media (max-width: 1000px) { body.tablet .room.focus .stage { bottom: calc(var(--dock-h) + 96px); } }
