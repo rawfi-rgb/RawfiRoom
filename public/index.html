@@ -71,7 +71,11 @@
         </div>
       </div>
       <form id="pjForm" class="pj-form">
-        <div class="muted small">RawfiRoom <b id="pjCode"></b></div>
+        <div class="pj-top">
+          <button type="button" class="pj-back" id="pjBack" title="처음 화면으로 (Esc)"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>처음 화면</button>
+          <span class="muted small">방 코드 <b id="pjCode"></b></span>
+          <button type="button" class="btn sm" id="pjCopy" hidden>초대 링크 복사</button>
+        </div>
         <div id="pjModeSel" class="mode-pick">
           <button type="button" class="mode-opt" data-mode="teacher"><b>선생님</b><span>레슨 진행</span></button>
           <button type="button" class="mode-opt" data-mode="student"><b>레슨생</b><span>레슨 참여</span></button>
@@ -82,6 +86,8 @@
         <p id="pjRoleDesc" class="muted small"></p>
         <label class="field"><span class="field-label">이름</span>
           <input id="pjName" class="input lg" maxlength="30" placeholder="이름을 입력하세요" autocomplete="name"></label>
+        <label class="field" id="pjLabelWrap" hidden><span class="field-label">이 방 이름 <span class="muted">(나만 보여요 · 처음 화면 목록에 표시)</span></span>
+          <input id="pjLabel" class="input" maxlength="30" placeholder="예: 김민수 기타 레슨"></label>
         <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">끄면 스피커용 에코 제거를 켜요 (하울링 방지)</span></span><input type="checkbox" class="switch" id="pjPhones" checked></label>
         <button class="btn primary lg" id="pjEnter">입장하기</button>
         <p id="pjMsg" class="muted small"></p>

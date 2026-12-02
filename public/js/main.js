@@ -1,5 +1,5 @@
 // RawfiRoom 진입점: 랜딩(모드 선택) → 입장 전 확인 → 룸
-import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, roomLink, menu, isTeacher, canLead, MODE_LABEL, modeKey } from './util.js';
+import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, roomLink, menu, isTeacher, canLead, MODE_LABEL, modeKey, promptDialog } from './util.js';
 import { initRecorder } from './recorder.js';
 import { Net } from './net.js';
 import { RTC } from './rtc.js';
@@ -56,7 +56,8 @@ function landing() {
       store.set('lr.mode.' + r.room, kind === 'lesson' ? 'teacher' : kind);
       const mine = store.get('lr.myRooms', []).filter(x => x.room !== r.room);
       mine.unshift({ room: r.room, ts: Date.now(), kind });
-      store.set('lr.myRooms', mine.slice(0, 8));
+      store.set('lr.myRooms', mine.slice(0, 20));
+      try { sessionStorage.setItem('lr.fresh', r.room); } catch {} // 입장 전에 뒤로 가면 목록에서 정리
       location.href = '/r/' + r.room;
     } catch { toast('방을 만들지 못했어요. 서버를 확인하세요.', { kind: 'warn' }); btn.disabled = false; }
   };
@@ -66,14 +67,38 @@ function landing() {
     const code = (v.match(/\/r\/([a-z0-9-]+)/i)?.[1] || v).toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (code) location.href = '/r/' + code; else toast('초대 링크나 코드를 입력하세요');
   };
-  const mine = store.get('lr.myRooms', []);
-  if (mine.length) {
-    const KL = { lesson: '레슨', jam: '합주', meeting: '미팅' };
-    $('#myRooms').replaceChildren(h('div', { class: 'muted small' }, '내가 만든 방 (매번 같은 링크로 재사용)'),
-      ...mine.map(r => h('a', { class: 'room-link', href: '/r/' + r.room }, h('span', { html: icon('music', 16) }), h('b', {}, r.room),
-        h('span', { class: 'mode-tag' }, KL[r.kind || 'lesson']),
-        h('span', { class: 'muted small' }, new Date(r.ts).toLocaleDateString('ko-KR')))));
-  }
+  renderRoomLists();
+}
+
+// 처음 화면의 방 목록: 내가 만든 방 / 최근 들어간 방 — 이름 붙이기·목록에서 빼기
+function renderRoomLists() {
+  const KL = { lesson: '레슨', jam: '합주', meeting: '미팅' };
+  const box = $('#myRooms');
+  const section = (key, title, hint) => {
+    const list = store.get(key, []);
+    if (!list.length) return [];
+    return [h('div', { class: 'rooms-head' }, h('span', {}, title), h('span', { class: 'muted small' }, hint)),
+      ...list.map(r => h('div', { class: 'room-row' },
+        h('a', { class: 'room-link', href: '/r/' + r.room },
+          h('span', { class: 'room-ico', html: icon(r.kind === 'jam' ? 'metronome' : r.kind === 'meeting' ? 'users' : 'cam', 16) }),
+          h('span', { class: 'room-name' }, h('b', {}, r.label || r.room), r.label ? h('span', { class: 'muted small mono' }, r.room) : null),
+          h('span', { class: 'mode-tag' }, KL[r.kind || 'lesson']),
+          h('span', { class: 'muted small' }, new Date(r.ts).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }))),
+        h('button', { class: 'icon-btn sm', title: '이름 바꾸기', 'aria-label': '이름 바꾸기', html: icon('edit', 16), onclick: async () => {
+          const v = await promptDialog({ title: '방 이름 (나만 보여요)', value: r.label || '', placeholder: '예: 김민수 기타 레슨' });
+          if (v === null) return;
+          store.set(key, store.get(key, []).map(x => x.room === r.room ? { ...x, label: v } : x)); renderRoomLists();
+        } }),
+        h('button', { class: 'icon-btn sm', title: '목록에서 빼기', 'aria-label': '목록에서 빼기', html: icon('x', 16), onclick: () => {
+          const all = store.get(key, []), idx = all.findIndex(x => x.room === r.room), removed = all[idx];
+          store.set(key, all.filter(x => x.room !== r.room)); renderRoomLists();
+          toast(`'${r.label || r.room}'을(를) 목록에서 뺐어요 (방과 기록은 그대로)`, { actions: [{ label: '되돌리기', fn: () => { const a = store.get(key, []); a.splice(idx, 0, removed); store.set(key, a); renderRoomLists(); } }] });
+        } })))];
+  };
+  box.replaceChildren(...section('lr.myRooms', '내가 만든 방', '매번 같은 링크로 다시 쓰기'), ...section('lr.joined', '최근 들어간 방', '받은 초대 링크'));
+  // 다시 온 사람에겐 자주 쓰는 방이 먼저 보이게: 목록이 있으면 모드 카드 위로
+  const cards = $('.mode-cards');
+  if (box.children.length && cards && box.nextElementSibling !== cards) cards.before(box);
 }
 
 // ── 입장 전 ──────────────────────────────────
@@ -91,6 +116,23 @@ async function prejoin(roomId) {
 
   $('#prejoin').hidden = false;
   $('#pjCode').textContent = roomId;
+  // 뒤로: 처음 화면으로 (방금 만들고 들어가지 않은 방은 목록에서 정리)
+  const back = () => {
+    for (const t of [media.cam, media.mic]) t?.stop();
+    let fresh = null; try { fresh = sessionStorage.getItem('lr.fresh'); sessionStorage.removeItem('lr.fresh'); } catch {}
+    if (fresh === roomId) store.set('lr.myRooms', store.get('lr.myRooms', []).filter(x => x.room !== roomId));
+    if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back(); else location.href = '/';
+  };
+  $('#pjBack').onclick = back;
+  const escBack = e => { if (e.key === 'Escape' && !$('#prejoin').hidden && !$('#dlg').open) back(); };
+  addEventListener('keydown', escBack);
+  const myEntry = store.get('lr.myRooms', []).find(x => x.room === roomId);
+  if (hostKey) {
+    $('#pjCopy').hidden = false;
+    $('#pjCopy').onclick = async () => toast((await copyText(`${location.origin}/r/${roomId}`)) ? '초대 링크를 복사했어요 — 카톡·문자로 보내세요' : '복사 실패');
+    $('#pjLabelWrap').hidden = false;
+    $('#pjLabel').value = myEntry?.label || '';
+  }
   const seg = $('#pjModeSel');
   seg.querySelector('[data-mode="teacher"]').hidden = !hostKey;
   const paintMode = () => {
@@ -149,6 +191,18 @@ async function prejoin(roomId) {
     e.preventDefault();
     const name = nameIn.value.trim();
     if (!name) { nameIn.focus(); return toast('이름을 입력하세요'); }
+    removeEventListener('keydown', escBack);
+    try { sessionStorage.removeItem('lr.fresh'); } catch {}
+    // 방 이름 저장 / 들어간 방 기록
+    if (hostKey) {
+      const label = $('#pjLabel').value.trim();
+      store.set('lr.myRooms', store.get('lr.myRooms', []).map(x => x.room === roomId ? { ...x, label: label || x.label, ts: Date.now() } : x));
+    } else {
+      const j = store.get('lr.joined', []).filter(x => x.room !== roomId);
+      const prev = store.get('lr.joined', []).find(x => x.room === roomId);
+      j.unshift({ room: roomId, ts: Date.now(), kind: info.mode, label: prev?.label || '' });
+      store.set('lr.joined', j.slice(0, 12));
+    }
     join(roomId, name, mode === 'student' ? null : hostKey, mode === 'teacher' || mode === 'student' ? 'lesson' : mode);
   };
 }
@@ -192,6 +246,15 @@ async function join(roomId, name, hostKey, wantMode) {
     }
     wantMode = null;
     applyMode(roomMap.get('mode') || 'lesson');
+  });
+  // 레슨생: 최근 들어간 방 목록에 선생님 이름을 자동으로 붙임
+  on('peers', () => {
+    if (isTeacher()) return;
+    const t = [...app.peers.values()].find(p => p.role === 'teacher');
+    if (!t) return;
+    const j = store.get('lr.joined', []);
+    const e = j.find(x => x.room === roomId);
+    if (e && !e.label) { e.label = `${t.name} 선생님 레슨`; store.set('lr.joined', j); }
   });
   net.on('peer-join', msg => { app.peers.set(msg.id, msg); emit('peers'); if (!msg.rejoin && !app.rtc?.peers.has(msg.id)) toast(`${msg.name}님이 들어왔어요`); });
   net.on('peer-leave', msg => {

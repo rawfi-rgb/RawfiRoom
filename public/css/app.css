@@ -755,3 +755,19 @@ body.tablet .room.focus .player { bottom: calc(var(--dock-h) + 96px); }
 body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-view { padding-bottom: 96px; }
 @media (max-width: 700px) { body.tablet .room.focus .controls { left: 50%; } }
 @media (max-width: 1000px) { body.tablet .room.focus .stage { bottom: calc(var(--dock-h) + 96px); } }
+
+/* 입장 전 화면 위쪽: 뒤로 · 방 코드 · 초대 링크 */
+.pj-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pj-top .muted b { font-family: var(--num); color: var(--text); }
+.pj-top #pjCopy { margin-left: auto; }
+.pj-back { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 12px 0 6px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); color: var(--text); font-weight: 600; font-size: 14px; }
+.pj-back:hover { background: var(--panel2); border-color: rgba(255,59,78,.5); }
+/* 처음 화면 방 목록 */
+.rooms-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; font-weight: 700; font-size: 14px; }
+.room-row { display: flex; align-items: center; gap: 4px; }
+.room-row .room-link { flex: 1; min-width: 0; }
+.room-ico { color: #FF6B7A; display: inline-flex; }
+.room-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.room-name b { font-family: var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-link b.mono, .mono { font-family: var(--num); }
+.my-rooms { margin: 4px 0 10px; }
