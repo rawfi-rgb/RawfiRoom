@@ -71,6 +71,7 @@ export class Net {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws?room=${encodeURIComponent(this.roomId)}`);
     this.ws = ws;
+    ws.binaryType = 'arraybuffer';
     ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name: this.name, hostKey: this.hostKey, cid: this.cid, boot: this.boot }));
     // 죽은 연결 빨리 감지 (와이파이 전환·노트북 잠자기 후): 응답이 없으면 끊고 바로 재접속
     let lastMsg = performance.now();
@@ -82,6 +83,12 @@ export class Net {
     }, 7000);
     ws.onmessage = e => {
       lastMsg = performance.now();
+      if (typeof e.data !== 'string') { // 비상 연결 데이터: 앞 4바이트 = 보낸 사람 id
+        const u = new Uint8Array(e.data);
+        const from = Array.from(u.subarray(0, 4), b => b.toString(16).padStart(2, '0')).join('');
+        this.dispatch({ t: 'bin', from, data: u.subarray(4) });
+        return;
+      }
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'welcome') {
@@ -108,5 +115,6 @@ export class Net {
     if (this.ready && this.ws?.readyState === 1) this.ws.send(JSON.stringify(m));
   }
   eph(d, to) { this.send({ t: 'eph', d, to }); }
+  sendBin(u8) { if (this.ready && this.ws?.readyState === 1 && this.ws.bufferedAmount < 1e6) this.ws.send(u8); }
   close() { this.closed = true; try { this.ws?.close(); } catch {} }
 }

@@ -108,8 +108,7 @@ export class RTC {
       // 잠깐 끊김(와이파이 흔들림): 3초 기다렸다가 경로 재탐색
       if (s === 'disconnected') p.dcTimer = setTimeout(() => { if (pc.connectionState === 'disconnected') this.kick(p); }, 3000);
       if (s === 'failed') {
-        this.kick(p);
-        if (++p.fails === 2) toast('상대와 직접 연결이 안 돼요. 와이파이를 바꾸거나 휴대폰 핫스팟으로 접속해 보세요 (회사·학교 망은 막혀 있을 수 있어요).', { kind: 'warn', timeout: 12000 });
+        this.kick(p); p.fails++; // 계속 안 되면 relay.js가 원인 안내 + 비상 연결로 전환
       }
     };
 
@@ -173,6 +172,7 @@ export class RTC {
       const kind = p.kinds[sid];
       if (kind && st.getTracks().length) media[kind] = st;
     }
+    if (!Object.keys(media).length && app.relay?.need.has(p.id)) return; // 비상 연결 중엔 그 화면·소리를 유지
     emit('remote-media', { id: p.id, media });
   }
 

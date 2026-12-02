@@ -62,12 +62,38 @@ function newRoomCode() {
   return `${pick(3)}-${pick(4)}-${pick(3)}`;
 }
 
-function iceServers() {
-  const list = [{ urls: (process.env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302').split(',') }];
-  if (process.env.TURN_URL) {
-    list.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER || '', credential: process.env.TURN_PASS || '' });
-  }
-  return list;
+// ICE 서버: STUN + (설정돼 있으면) TURN 중계.
+// TURN은 학교·회사 와이파이처럼 직접 연결(UDP)이 막힌 곳에서도 443 포트(TLS)로 통과시켜 줘요.
+// Render 환경 변수 중 하나만 넣으면 자동으로 켜져요:
+//   - Cloudflare (무료 월 1TB): CF_TURN_KEY_ID + CF_TURN_API_TOKEN
+//   - Metered (무료 월 20GB):   METERED_DOMAIN(예: rawfi.metered.live) + METERED_API_KEY
+//   - 직접 운영:                 TURN_URL(쉼표로 여러 개) + TURN_USER + TURN_PASS
+const STUN = { urls: (process.env.STUN_URLS || 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun.cloudflare.com:3478').split(',') };
+let turnCache = { at: 0, list: [] };
+async function fetchTurn() {
+  const E = process.env;
+  try {
+    if (E.CF_TURN_KEY_ID && E.CF_TURN_API_TOKEN) {
+      const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${E.CF_TURN_KEY_ID}/credentials`;
+      for (const ep of ['generate-ice-servers', 'generate']) {
+        const r = await fetch(`${base}/${ep}`, { method: 'POST', headers: { Authorization: `Bearer ${E.CF_TURN_API_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ttl: 86400 }) });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const ice = Array.isArray(j.iceServers) ? j.iceServers : j.iceServers ? [j.iceServers] : [];
+        if (ice.length) return ice;
+      }
+    }
+    if (E.METERED_DOMAIN && E.METERED_API_KEY) {
+      const r = await fetch(`https://${E.METERED_DOMAIN}/api/v1/turn/credentials?apiKey=${encodeURIComponent(E.METERED_API_KEY)}`);
+      if (r.ok) { const j = await r.json(); if (Array.isArray(j) && j.length) return j; }
+    }
+  } catch (e) { console.warn('turn', e.message); }
+  if (E.TURN_URL) return [{ urls: E.TURN_URL.split(','), username: E.TURN_USER || '', credential: E.TURN_PASS || '' }];
+  return [];
+}
+async function iceServers() {
+  if (Date.now() - turnCache.at > 3600e3 || !turnCache.list.length && Date.now() - turnCache.at > 60e3) turnCache = { at: Date.now(), list: await fetchTurn() };
+  return [STUN, ...turnCache.list];
 }
 
 function json(res, obj, status = 200) {
@@ -207,7 +233,7 @@ const server = http.createServer(async (req, res) => {
       persist(room);
       return json(res, { room: code, hostKey: room.hostKey });
     }
-    if (p === '/api/config') return json(res, { iceServers: iceServers() });
+    if (p === '/api/config') { const ice = await iceServers(); return json(res, { iceServers: ice, turn: ice.length > 1 }); }
     if ((m = p.match(/^\/api\/rooms\/([a-z0-9-]+)$/)) && ROOM_RE.test(m[1])) {
       const r = getRoom(m[1]);
       return json(res, { mode: r.doc.getMap('room').get('mode') || 'lesson', online: r.clients.size });
@@ -246,7 +272,14 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
 
-  ws.on('message', raw => {
+  ws.on('message', (raw, isBinary) => {
+    // 비상 연결(직접 연결이 막힌 네트워크): 소리·영상 조각을 같은 방 사람들에게 그대로 전달
+    if (isBinary) {
+      if (!me || raw.length > 96 * 1024) return;
+      const out = Buffer.concat([Buffer.from(id, 'hex'), raw]);
+      for (const [cid, c] of room.clients) if (cid !== id && c.ws.readyState === 1 && c.ws.bufferedAmount < 2e6) c.ws.send(out, { binary: true });
+      return;
+    }
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join' && !me) {

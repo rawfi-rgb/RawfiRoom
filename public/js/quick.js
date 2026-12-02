@@ -18,7 +18,10 @@ export function initQuick(tabs) {
     { label: media.micOn ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!media.micOn) },
     { label: media.camOn && media.cam ? '카메라 끄기' : '카메라 켜기', key: '⇧V', icon: 'cam', run: () => setCamOn(!(media.camOn && media.cam)) },
     { label: '녹화', icon: 'rec', run: () => $('#btnRec').click() },
-    { label: '수업 기록 저장', icon: 'download', run: () => $('#btnArchive').click() },
+    { label: '수업 기록 저장', icon: 'download', run: () => app.archive?.saveNow() },
+    { label: '백업 기록에서 복원', icon: 'undo', run: () => app.archive?.openBackups() },
+    ...(app.me?.role === 'teacher' ? [{ label: '레슨 비서에 보내기 (나만)', icon: 'share', run: () => app.archive?.assistantDialog() }] : []),
+    { label: '수업 마치기 (저장 후 나가기)', icon: 'leave', run: () => app.archive?.endFlow() },
     { label: '초대 링크', icon: 'link', run: () => $('#btnInvite').click() },
     { label: '모드 바꾸기 (레슨·합주·미팅)', icon: 'users', run: () => $('#modeBadge').click() },
   ];
@@ -80,10 +83,42 @@ export function initQuick(tabs) {
       if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); paint(); e.preventDefault(); }
       if (e.key === 'Enter' && items[sel]) { e.preventDefault(); run(items[sel]); }
     });
-    dlg.replaceChildren(h('div', { class: 'dlg-body pal' }, input, list, h('p', { class: 'muted small' }, '↑↓ 이동 · Enter 실행 · Esc 닫기 · 숫자 1~7로 탭 바로 전환')));
+    dlg.replaceChildren(h('div', { class: 'dlg-body pal' }, input, list, h('p', { class: 'muted small' }, `↑↓ 이동 · Enter 실행 · Esc 닫기 · 숫자 1~${tabs.length}로 탭 바로 전환`)));
     dlg.showModal();
     paint();
     setTimeout(() => input.focus(), 20);
   }
   app.palette = palette;
+}
+
+// ── 단축키 탭 ──
+export function initKeysTab(pane, tabs) {
+  const k = (...keys) => h('span', { class: 'keys' }, ...keys.flatMap((x, i) => [i ? h('span', { class: 'muted small' }, ' / ') : null, h('kbd', {}, x)]).filter(Boolean));
+  const row = (keys, desc) => h('tr', {}, h('td', {}, keys), h('td', {}, desc));
+  const sec = (title, ...rows) => h('div', { class: 'card keys-card' }, h('h3', { class: 'card-title' }, title), h('table', { class: 'keys-table' }, ...rows));
+  const n = tabs.length;
+  pane.append(h('div', { class: 'pane-scroll' },
+    h('p', { class: 'muted small' }, '글을 쓰는 중(가사노트·입력창)에는 알파벳·숫자 단축키가 꺼지고, ⌥(Option)+숫자와 ⌘K만 동작해요. 알파벳 단축키는 건반 연주와 겹치지 않게 Shift와 함께 눌러요.'),
+    sec('탭·화면 전환',
+      row(k(`1 ~ ${n}`), `탭 바로 가기 (${tabs.map((t, i) => `${i + 1} ${t.label}`).join(' · ')})`),
+      row(k(`⌥1 ~ ⌥${n}`), '글 쓰는 중에도 탭 전환'),
+      row(k('⌘K', 'Ctrl+K'), '빠른 이동 — 이름으로 찾아 무엇이든 바로 실행'),
+      row(k('⇧S'), '큰 화면 바꾸기 (사람 ↔ 공유 화면)'),
+      row(k('⇧F'), '영상 크게 ↔ 탭 크게'),
+      row(k('Esc'), '창·메뉴 닫기')),
+    sec('수업 진행',
+      row(k('⇧K'), '공유 메트로놈 시작/정지 (모두에게)'),
+      row(k('⇧M'), '마이크 켜기/끄기'),
+      row(k('⇧V'), '카메라 켜기/끄기'),
+      row(k('⌘V'), '스크린샷·사진 붙여넣기 → 바로 공유'),
+      row(h('span', { class: 'muted small' }, '끌어다 놓기'), '파일을 화면 아무 곳에 놓으면 바로 공유 (사진 즉시 표시, 음원 같이 듣기, PDF 악보)')),
+    sec('악보',
+      row(k('→', 'PageDown'), '다음 페이지 (블루투스 페이지 터너 사용 가능)'),
+      row(k('←', 'PageUp'), '이전 페이지')),
+    sec('컴퓨터 키보드로 건반 연주',
+      row(k('A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';'), '흰 건반 (도 레 미 파 솔 라 시 도 …)'),
+      row(k('W', 'E', 'T', 'Y', 'U', 'O', 'P'), '검은 건반'),
+      row(k('Z', 'X'), '옥타브 내리기 / 올리기'),
+      row(k('Space'), '서스테인 페달 (누르는 동안)')),
+  ));
 }

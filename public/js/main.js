@@ -19,7 +19,9 @@ import { initMetro } from './metro.js';
 import { initShare } from './share.js';
 import { initArchive } from './archive.js';
 import { initDawSync } from './dawsync.js';
-import { initQuick } from './quick.js';
+import { initQuick, initKeysTab } from './quick.js';
+import { initRelay, checkNetwork, showNetHelp } from './relay.js';
+import { initLessonLog } from './lessonlog.js';
 
 const TABS = [
   { id: 'score', label: '악보', icon: 'score' },
@@ -29,6 +31,7 @@ const TABS = [
   { id: 'files', label: '자료함', icon: 'folder' },
   { id: 'sched', label: '일정', icon: 'calendar' },
   { id: 'settings', label: '설정', icon: 'gear' },
+  { id: 'keys', label: '단축키', icon: 'bolt' },
 ];
 const MODE_TEXT = {
   teacher: { title: '선생님 모드로 입장', desc: 'Logic Pro 연결, 레슨생 필기·페이지·저장 권한을 내가 이끌어요.' },
@@ -128,6 +131,17 @@ async function prejoin(roomId) {
     $('#pjMsg').textContent = blocked.camera || blocked.microphone
       ? `${[blocked.camera && '카메라', blocked.microphone && '마이크'].filter(Boolean).join('·')} 권한이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 사이트 설정에서 '허용'으로 바꾼 뒤 새로고침하세요.`
       : media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
+    // 이 네트워크에서 직접 연결이 되는지 미리 점검
+    const net = $('#pjNet');
+    net.hidden = false; net.className = 'pj-net checking'; net.textContent = '네트워크 점검 중…';
+    app.cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], turn: false }));
+    app.netCheck = await checkNetwork(app.cfg.iceServers);
+    if (app.netCheck.ok) { net.className = 'pj-net ok'; net.textContent = app.netCheck.srflx ? '✓ 네트워크 정상 — 직접 연결 가능' : '✓ 중계 서버로 연결 가능'; }
+    else {
+      net.className = 'pj-net bad';
+      net.replaceChildren(h('span', {}, '⚠ 이 네트워크는 화상 수업용 실시간 연결을 막고 있어요. 입장은 되지만 비상 연결(음질 낮음)로 진행돼요.'),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => showNetHelp({ udpBlocked: true, turn: app.cfg.turn }) }, '해결 방법'));
+    }
   }
   paint();
   $('#pjForm').onsubmit = e => {
@@ -153,8 +167,9 @@ async function join(roomId, name, hostKey, wantMode) {
   if (app.settings.outId) app.ctx.setSinkId?.(app.settings.outId).catch(() => {});
   app.synth = new Synth(app.ctx);
 
-  let ice = [{ urls: 'stun:stun.l.google.com:19302' }];
-  try { ice = (await fetch('/api/config').then(r => r.json())).iceServers; } catch {}
+  if (!app.cfg) app.cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], turn: false }));
+  const ice = app.cfg.iceServers;
+  if (!app.netCheck) checkNetwork(ice).then(r => { app.netCheck = r; });
 
   const net = app.net = new Net(roomId, name, hostKey);
   app.doc = net.doc;
@@ -213,9 +228,12 @@ async function join(roomId, name, hostKey, wantMode) {
   initTopbar();
   initMetro();
   initShare();
+  initLessonLog();
   initArchive();
   initDawSync();
   initQuick(TABS);
+  initKeysTab(pane('keys'), TABS);
+  initRelay(app.cfg);
   initGutter();
   keepAwake();
   showTab(TABS.some(t => t.id === app.settings.tab) ? app.settings.tab : 'score');
@@ -334,12 +352,14 @@ function initTopbar() {
   inv.replaceChildren(h('span', { html: icon('link', 16) }), h('span', { class: 'hide-narrow' }, '초대'));
   inv.onclick = openInvite;
   $('#waitingInvite').onclick = openInvite;
-  $('#btnLeave').onclick = () => {
+  app.leave = () => {
     leaving = true;
     app.net.close();
     for (const t of [media.cam, media.mic, media.daw, ...(media.screen?.getTracks() || [])]) t?.stop();
     location.href = '/';
   };
+  // 나가기 = 수업 마치기: "기록을 저장할까요?" 안내 후 나감
+  $('#btnLeave').onclick = () => (app.archive ? app.archive.endFlow() : app.leave());
 }
 
 // 수업 중 화면 꺼짐 방지(iPad·노트북) + 실수로 창을 닫을 때 확인

@@ -24,11 +24,14 @@ export function initRecorder() {
     const bus = ctx.createGain();
     const dest = ctx.createMediaStreamDestination();
     dest.channelCount = 2;
-    bus.connect(dest);
+    // 리미터: 여러 소리가 겹쳐도 녹음이 찢어지지(클리핑) 않게
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.2;
+    bus.connect(lim); lim.connect(dest);
     app.synth.master.connect(bus); // 내장 악기
     const player = app.playerOut || null; // 같이 듣기 음원
     player?.connect(bus);
-    return { bus, dest, srcs: new Map(), player };
+    return { bus, dest, lim, srcs: new Map(), player };
   }
   function rewire() {
     const want = new Map();
@@ -38,15 +41,26 @@ export function initRecorder() {
       const t = md[k]?.getAudioTracks()[0];
       if (t) want.set(id + k, t);
     }
-    for (const [k, n] of rec.mix.srcs) if (want.get(k) !== n.track) { try { n.node.disconnect(); } catch {} rec.mix.srcs.delete(k); }
+    for (const [k, n] of rec.mix.srcs) if (want.get(k) !== n.track) { try { n.node.disconnect(); n.gain.disconnect(); } catch {} rec.mix.srcs.delete(k); }
     for (const [k, t] of want) if (!rec.mix.srcs.has(k)) {
       const node = ctx.createMediaStreamSource(new MediaStream([t]));
-      node.connect(rec.mix.bus);
-      rec.mix.srcs.set(k, { node, track: t });
+      const gain = ctx.createGain();
+      node.connect(gain); gain.connect(rec.mix.bus);
+      rec.mix.srcs.set(k, { node, gain, track: t, k });
+    }
+    levels();
+  }
+  // 녹음 볼륨 = 내가 듣는 볼륨 (상대 목소리·상대 DAW 볼륨 설정을 그대로 따름)
+  function levels() {
+    if (!rec) return;
+    for (const n of rec.mix.srcs.values()) {
+      const remoteDaw = /daw$/.test(n.k) && n.k !== 'daw', remoteVoice = /(cam|screen)$/.test(n.k);
+      n.gain.gain.value = remoteDaw ? S.dawVol : remoteVoice ? S.voiceVol : 1;
     }
   }
+  on('setting', ({ k }) => { if (k === 'voiceVol' || k === 'dawVol') levels(); });
   function teardownMix(mix) {
-    for (const n of mix.srcs.values()) try { n.node.disconnect(); } catch {}
+    for (const n of mix.srcs.values()) try { n.node.disconnect(); n.gain.disconnect(); } catch {}
     try { app.synth.master.disconnect(mix.bus); } catch {}
     try { mix.player?.disconnect(mix.bus); } catch {}
     try { mix.bus.disconnect(); } catch {}
@@ -139,8 +153,8 @@ export function initRecorder() {
     paint();
   }
 
-  async function stop() {
-    if (!rec) return;
+  async function stop({ silent = false } = {}) {
+    if (!rec) return null;
     const r = rec; rec = null;
     clearInterval(r.timer);
     const dur = (performance.now() - r.t0) / 1000;
@@ -159,9 +173,12 @@ export function initRecorder() {
     teardownMix(r.mix);
     app.net.eph({ t: 'rec', on: false });
     paint();
-    const name = `RawfiRoom-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${ext}`;
-    finished(blob, name, dur);
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const name = `RawfiRoom-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.${ext}`;
+    if (silent) emit('recording-done', { blob, name }); else finished(blob, name, dur);
+    return { blob, name };
   }
+  app.recorder = { recording: () => !!rec, stop };
 
   function wav(chunks, sr) {
     const len = chunks.reduce((s, c) => s + c.length, 0) * 2;

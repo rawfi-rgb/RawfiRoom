@@ -550,3 +550,36 @@ kbd { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
 /* ── 캘린더 구독 / 입장 화면 헤드폰 ── */
 .sub-card { border-color: rgba(255,59,78,.35); }
 .pj-phones { margin: 2px 0; }
+
+/* ── 네트워크 점검·비상 연결 ── */
+.pj-net { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; font-size: 13px; background: var(--panel2); }
+.pj-net.ok { color: var(--ok); }
+.pj-net.checking { color: var(--muted); }
+.pj-net.bad { background: rgba(255,59,78,.14); color: #ffb3ba; border: 1px solid rgba(255,59,78,.45); }
+.relay-badge { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid rgba(255,200,87,.6); background: rgba(255,200,87,.14); color: var(--warn); white-space: nowrap; cursor: pointer; }
+.net-help .net-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.net-help .net-steps b { color: #ff8a95; }
+.dlg:has(.net-help), .dlg:has(.snap-list), .dlg:has(.snap-notes), .dlg:has(.end-status) { width: min(560px, calc(100vw - 32px)); }
+
+/* ── 수업 마치기·백업 ── */
+.end-list { margin: 0; padding-left: 18px; }
+.end-status { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.end-status:empty { display: none; }
+.dlg textarea.input { resize: vertical; min-height: 54px; }
+.snap-list { display: flex; flex-direction: column; gap: 4px; max-height: 55vh; overflow-y: auto; }
+.snap-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); text-align: left; }
+.snap-item:hover { border-color: rgba(255,59,78,.6); background: var(--accent-soft); }
+.snap-notes { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow-y: auto; }
+.snap-note { padding: 10px; border-radius: 10px; background: var(--panel2); }
+.snap-text { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.5 inherit; color: var(--muted); max-height: 140px; overflow: auto; }
+.grow { flex: 1; }
+
+/* ── 단축키 탭 ── */
+.keys-card { margin-bottom: 12px; }
+.keys-table { width: 100%; border-collapse: collapse; }
+.keys-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 14px; }
+.keys-table tr:last-child td { border-bottom: 0; }
+.keys-table td:first-child { width: 42%; }
+.keys { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.keys kbd { color: #ff8a95; border-color: rgba(255,59,78,.4); }
+.dlg-actions { flex-wrap: wrap; }
