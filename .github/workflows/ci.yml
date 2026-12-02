@@ -23,3 +23,16 @@ jobs:
           curl -fsS http://localhost:8787/api/config | grep -q iceServers
           curl -fsS -X POST http://localhost:8787/api/rooms | grep -q hostKey
           echo "server ok"
+
+  deploy:
+    # 빌드 검사가 통과한 main 푸시만 Render에 배포 (Render Deploy Hook 사용)
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Render 배포 요청
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "RENDER_DEPLOY_HOOK 시크릿이 없어 배포를 건너뜀"; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "Render 배포 요청 완료"
