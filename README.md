@@ -41,7 +41,7 @@ npm start          # http://localhost:8787
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/rawfi-rgb/RawfiRoom)
 
-- `main` 브랜치에 푸시할 때마다 GitHub Actions가 빌드 검사(문법 검사 + 서버 실행 확인)를 하고, Render가 자동으로 새 버전을 배포해요 (`render.yaml`).
+- `main` 브랜치에 푸시하면 GitHub Actions가 빌드 검사(문법 검사 + 서버 실행 확인)를 하고, 통과하면 Render Deploy Hook(저장소 시크릿 `RENDER_DEPLOY_HOOK`)으로 새 버전을 배포해요. 검사에 실패한 버전은 배포되지 않아요.
 - 카메라·마이크·MIDI는 HTTPS에서만 동작해요. Render는 HTTPS를 자동으로 붙여줘요. GitHub Pages는 WebSocket 서버를 실행할 수 없어서 사용하지 않아요.
 - 무료 플랜은 15분 동안 아무도 없으면 잠들고(첫 접속에 30~60초), 재배포하면 서버 저장 기록이 사라져요. 노트·필기·녹화를 계속 보관하려면 Starter 플랜 + Disk를 붙이고 `DATA_DIR`을 디스크 경로로 지정하세요.
 - 환경 변수: `PORT`(자동), `DATA_DIR`, `TURN_URL`·`TURN_USER`·`TURN_PASS`(회사·학교망처럼 직접 연결이 막힌 곳용 중계 서버).
