@@ -583,3 +583,4 @@ kbd { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2p
 .keys { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .keys kbd { color: #ff8a95; border-color: rgba(255,59,78,.4); }
 .dlg-actions { flex-wrap: wrap; }
+.end-label { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); color: #ffb3ba; font-weight: 700; }

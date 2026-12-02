@@ -22,6 +22,7 @@ import { initDawSync } from './dawsync.js';
 import { initQuick, initKeysTab } from './quick.js';
 import { initRelay, checkNetwork, showNetHelp } from './relay.js';
 import { initLessonLog } from './lessonlog.js';
+import { initCourse } from './course.js';
 
 const TABS = [
   { id: 'score', label: '악보', icon: 'score' },
@@ -229,6 +230,7 @@ async function join(roomId, name, hostKey, wantMode) {
   initMetro();
   initShare();
   initLessonLog();
+  initCourse();
   initArchive();
   initDawSync();
   initQuick(TABS);

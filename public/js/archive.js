@@ -14,6 +14,8 @@ const safe = s => String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace
 const fsSupported = () => 'showDirectoryPicker' in window;
 const isRecName = n => /^RawfiRoom-\d/.test(n);
 const MAX_SNAPS = 60;
+// '2026-12-02 김민수 3주차' (주차·학생 정보가 없으면 날짜 + 방 코드)
+const label = () => app.course?.label() || `${today()} ${app.roomId}`;
 
 export function initArchive() {
   const S = app.settings;
@@ -80,7 +82,8 @@ export function initArchive() {
     const files = doc.getArray('files').toArray();
     const notes = [...doc.getMap('notes').values()];
     const j = doc.getMap('jam');
-    const L = [`# RawfiRoom 수업 기록 — ${today()}${title}`, '', `- 방: ${app.roomId} (${location.origin}/r/${app.roomId})`, `- 저장한 사람: ${app.me?.name || ''}`,
+    const ci = app.course?.info() || {};
+    const L = [`# ${app.course?.title() || today()} 수업 기록${title}`, '', `- 날짜: ${today()}`, `- 학생: ${ci.student || '-'}`, `- 주차: ${ci.week ? `${ci.week}주차 (4주 단위)` : '-'}`, `- 방: ${app.roomId} (${location.origin}/r/${app.roomId})`, `- 저장한 사람: ${app.me?.name || ''}`,
       `- 함께한 사람: ${[...seen.values()].join(', ') || '-'}`, `- 저장 시각: ${new Date().toLocaleString('ko-KR')}`, `- 소리 설정(이 기기): ${soundSettings()}`,
       `- 메트로놈: ${j.get('bpm') || 90} BPM ${j.get('beats') || 4}/4${j.get('running') ? ' (켜짐)' : ''}`, ''];
     if (app.lessonLog?.entries().length) L.push('## 수업 타임라인', app.lessonLog.text(), '');
@@ -93,7 +96,7 @@ export function initArchive() {
 
   // ── 폴더에 쓰기 (+검증) ──
   async function dirFor(parts) {
-    let d = await (await dir.getDirectoryHandle('RawfiRoom', { create: true })).getDirectoryHandle(safe(`${today()} ${app.roomId}`), { create: true });
+    let d = await (await dir.getDirectoryHandle('RawfiRoom', { create: true })).getDirectoryHandle(safe(label()), { create: true });
     for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
     return d;
   }
@@ -153,7 +156,7 @@ export function initArchive() {
     try { return await busy; } finally { busy = null; }
   }
 
-  async function zipEntries(doc = app.doc, base = safe(`RawfiRoom ${today()} ${app.roomId}`), { withFiles = true } = {}) {
+  async function zipEntries(doc = app.doc, base = safe(`RawfiRoom ${label()}`), { withFiles = true } = {}) {
     const entries = [{ name: `${base}/수업 요약.md`, data: summary(doc) }];
     for (const n of noteEntries(doc)) entries.push({ name: [base, ...n.path].join('/'), data: n.data });
     if (doc !== app.doc) return entries;
@@ -174,7 +177,7 @@ export function initArchive() {
   async function saveZip() {
     const t = toast('수업 기록을 묶는 중…', { timeout: 0 });
     try {
-      const base = safe(`RawfiRoom ${today()} ${app.roomId}`);
+      const base = safe(`RawfiRoom ${label()}`);
       const entries = await zipEntries();
       const blob = await zip(entries);
       download(`${base}.zip`, blob, 'application/zip');
@@ -258,9 +261,11 @@ export function initArchive() {
       return `  - ${m.get('title') || '노트'}${t ? `: ${t.slice(0, 160)}` : ''}`;
     });
     const next = [...app.doc.getMap('lessons').values()].filter(l => l.status === 'confirmed' && new Date(l.start) > Date.now()).sort((a, b) => new Date(a.start) - new Date(b.start))[0];
-    const log = (app.lessonLog?.entries() || []).filter(x => !['join', 'leave'].includes(x.type)).map(x => `  - ${x.text}`);
-    return [`[RawfiRoom 레슨 기록] ${today()} ${app.lessonLog?.span() || ''}`,
-      `학생: ${names.join(', ') || '(이름 없음)'}`,
+    const log = (app.lessonLog?.entries() || []).filter(x => !['join', 'leave', 'week'].includes(x.type)).map(x => `  - ${x.text}`);
+    const ci = app.course?.info() || {};
+    return [`[RawfiRoom 레슨 기록] ${today()} ${ci.week ? `${ci.week}주차 ` : ''}${app.lessonLog?.span() || ''}`,
+      `학생: ${ci.student || names.join(', ') || '(이름 없음)'}`,
+      ci.week ? `주차: ${ci.week}주차 (4주 단위)` : null,
       memo ? `선생님 메모: ${memo}` : null,
       log.length ? `수업에서 한 것:\n${log.slice(-25).join('\n')}` : null,
       notes.length ? `가사노트:\n${notes.slice(0, 8).join('\n')}` : null,
@@ -282,10 +287,53 @@ export function initArchive() {
         const w = await fh.createWritable(); await w.write(`${prev}${prev ? '\n\n---\n\n' : `# ${who} 레슨 기록\n\n`}${text}\n`); await w.close();
       } catch {}
     }
+    // 자동 기록 연결(Google 문서): 레슨 비서 프로젝트가 이 문서를 지식으로 읽어서 항상 최신 기록을 앎
+    if (S.assistantHook) {
+      const ok = await postToHook(text);
+      win?.close();
+      toast(ok ? '✓ 레슨 비서 기록 문서(Google 문서)에 오늘 수업을 남겼어요' : '레슨 비서 기록 문서에 보내지 못했어요 — 요약은 복사해 뒀어요', { kind: ok ? '' : 'warn', timeout: 8000 });
+      if (ok) return true;
+    }
     const prompt = `아래 레슨 기록을 학생 기록에 추가하고, 다음 레슨 준비할 점을 짧게 정리해 줘.\n\n${text}`;
     const url = S.assistantUrl || `https://claude.ai/new?q=${encodeURIComponent(prompt.slice(0, 6000))}`;
     if (win) win.location.href = url; else window.open(url, '_blank', 'noopener');
     toast(S.assistantUrl ? '레슨 요약을 복사했어요 — 레슨 비서 대화창에 붙여넣기(⌘V) 하세요' : '레슨 비서(Claude)에 요약을 담아 열었어요. 복사도 해뒀어요', { timeout: 8000 });
+  }
+  // Google Apps Script 웹 앱으로 전송 (응답은 못 읽는 방식이라 연결 확인은 GET으로)
+  async function postToHook(text) {
+    const ci = app.course?.info() || {};
+    const title = `${today()} · ${ci.student || '학생'}${ci.week ? ` · ${ci.week}주차` : ''}`;
+    try {
+      await fetch(S.assistantHook, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ app: 'RawfiRoom', title, text }) });
+      return true;
+    } catch { return false; }
+  }
+  async function testHook(url) {
+    try { const j = await fetch(url).then(r => r.json()); return j?.ok ? j.doc || '연결됨' : null; } catch { return null; }
+  }
+  async function hookDialog() {
+    const dlg = $('#dlg');
+    const input = h('input', { class: 'input', value: S.assistantHook || '', placeholder: 'https://script.google.com/macros/s/…/exec' });
+    const st = h('p', { class: 'small' }, S.assistantHook ? '연결돼 있어요' : '아직 연결 전이에요');
+    dlg.replaceChildren(h('div', { class: 'dlg-body' },
+      h('h3', {}, '레슨 비서 자동 기록 연결 (나만)'),
+      h('p', { class: 'muted small' }, '수업을 마칠 때마다 Google 문서 "RawfiRoom 레슨 기록 (레슨 비서용)"에 날짜·학생·주차·수업 내용이 자동으로 쌓여요. claude.ai 레슨 비서 프로젝트에 이 문서를 지식으로 추가해 두면 레슨 비서가 항상 최신 기록을 읽어요.'),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'Apps Script 웹 앱 URL'), input), st,
+      h('div', { class: 'dlg-actions' },
+        S.assistantHook ? h('button', { class: 'btn', onclick: () => { setSetting('assistantHook', ''); dlg.close(); toast('자동 기록 연결을 해제했어요'); } }, '연결 해제') : null,
+        h('button', { class: 'btn', onclick: () => dlg.close() }, '닫기'),
+        h('button', { class: 'btn primary', onclick: async () => {
+          const url = input.value.trim();
+          if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { st.textContent = '⚠ script.google.com 으로 시작하는 웹 앱 URL을 넣어 주세요'; return; }
+          st.textContent = '연결 확인 중…';
+          const doc = await testHook(url);
+          if (!doc) { st.textContent = '⚠ 응답이 없어요. 배포할 때 "액세스: 모든 사용자"로 했는지 확인해 주세요'; return; }
+          setSetting('assistantHook', url);
+          st.textContent = `✓ '${doc}' 문서에 연결됐어요`;
+          await postToHook(`RawfiRoom 연결 테스트 — ${new Date().toLocaleString('ko-KR')}\n이 줄이 보이면 자동 기록이 잘 동작해요.`);
+          toast(`✓ 레슨 비서 자동 기록 연결 완료 — 문서에 테스트 줄을 남겼어요`, { timeout: 7000 });
+        } }, '연결 확인·저장'))));
+    if (!dlg.open) dlg.showModal();
   }
   async function assistantDialog() {
     const dlg = $('#dlg');
@@ -294,11 +342,12 @@ export function initArchive() {
     memo.oninput = () => { preview.textContent = assistantText(memo.value.trim()); };
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
       h('h3', {}, '레슨 비서에 보내기 (나만 보여요)'), memo, preview,
-      h('div', { class: 'row wrap' }, h('span', { class: 'muted small grow' }, S.assistantUrl ? `보낼 곳: ${S.assistantUrl}` : '보낼 곳: 새 Claude 대화 (레슨 비서 프로젝트 주소를 정하면 그곳으로 열려요)'),
-        h('button', { class: 'btn sm', onclick: setAssistantUrl }, '보낼 곳 설정')),
+      h('div', { class: 'row wrap' }, h('span', { class: 'muted small grow' }, S.assistantHook ? '보낼 곳: 레슨 비서 기록 문서 (Google 문서, 자동)' : S.assistantUrl ? `보낼 곳: ${S.assistantUrl}` : '보낼 곳: 새 Claude 대화'),
+        h('button', { class: 'btn sm primary', onclick: hookDialog }, S.assistantHook ? '자동 기록 연결됨' : '자동 기록 연결'),
+        h('button', { class: 'btn sm', onclick: setAssistantUrl }, '대화창 주소')),
       h('div', { class: 'dlg-actions' },
         h('button', { class: 'btn', onclick: () => dlg.close() }, '취소'),
-        h('button', { class: 'btn primary', onclick: () => { const w = window.open('about:blank', '_blank'); dlg.close(); sendToAssistant(memo.value.trim(), w); } }, '복사하고 열기'))));
+        h('button', { class: 'btn primary', onclick: () => { const w = S.assistantHook ? null : window.open('about:blank', '_blank'); dlg.close(); sendToAssistant(memo.value.trim(), w); } }, S.assistantHook ? '기록 문서에 보내기' : '복사하고 열기'))));
     if (!dlg.open) dlg.showModal();
   }
   async function setAssistantUrl() {
@@ -325,13 +374,14 @@ export function initArchive() {
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
       h('h3', {}, '수업을 마칠까요?'),
       h('p', {}, `오늘 수업 기록을 이 기기의 ${where}에 저장할까요?`),
+      h('p', { class: 'end-label' }, `📁 ${label()}`),
       h('ul', { class: 'end-list muted small' },
         h('li', {}, `가사노트 ${nNotes}개${!canLead() && app.doc.getMap('notes').size > nNotes ? ` (선생님이 허용하지 않은 ${app.doc.getMap('notes').size - nNotes}개 제외)` : ''}`),
         h('li', {}, `자료·녹화 ${nFiles + localRecs.length}개${app.recorder?.recording() ? ' + 지금 녹화 중인 파일' : ''}`),
         h('li', {}, '악보 필기, 다음 레슨 일정, 수업 타임라인, 소리 설정')),
       !auto() && fsSupported() ? h('button', { class: 'btn sm', onclick: async () => { if (dir ? await grant() : await pickDir()) dlg.close(), endFlow(); } }, dir ? '폴더 접근 허용 (자동 저장)' : '저장 폴더 연결 (다음부터 자동)') : null,
       memo, tell ? h('label', { class: 'row tight small' }, tell, '레슨생에게도 "기록 저장" 안내 보내기') : null,
-      toAsst ? h('label', { class: 'row tight small' }, toAsst, '레슨 비서(Claude)에 수업 요약 보내기 — 나만') : null,
+      toAsst ? h('label', { class: 'row tight small' }, toAsst, S.assistantHook ? '레슨 비서 기록 문서에 자동으로 남기기 — 나만' : '레슨 비서(Claude)에 수업 요약 보내기 — 나만') : null,
       status, h('div', { class: 'dlg-actions' }, cancelBtn, skipBtn, saveBtn)));
     if (!dlg.open) dlg.showModal();
 
@@ -339,11 +389,11 @@ export function initArchive() {
       for (const b of [saveBtn, skipBtn, cancelBtn]) b.disabled = true;
       const line = t => status.append(h('div', {}, t));
       let asstWin = null;
-      if (toAsst?.checked) { setSetting('assistantOn', true); asstWin = window.open('about:blank', '_blank'); } else if (toAsst) setSetting('assistantOn', false);
+      if (toAsst?.checked) { setSetting('assistantOn', true); if (!S.assistantHook) asstWin = window.open('about:blank', '_blank'); } else if (toAsst) setSetting('assistantOn', false);
       if (tell?.checked) app.net.eph({ t: 'lesson-end' });
       if (app.recorder?.recording()) { line('녹화를 마무리하는 중…'); await app.recorder.stop({ silent: true }); }
       await snapshot('수업 종료');
-      if (asstWin) { await sendToAssistant(memo?.value.trim() || '', asstWin); line('✓ 레슨 비서에 요약을 보냈어요'); }
+      if (toAsst?.checked) { await sendToAssistant(memo?.value.trim() || '', asstWin); line(S.assistantHook ? '✓ 레슨 비서 기록 문서에 남겼어요' : '✓ 레슨 비서에 요약을 보냈어요'); }
       if (!save) return app.leave();
       line('저장하는 중…');
       const r = auto() ? await saveAll({ quiet: true }) : await saveZip();
@@ -407,6 +457,7 @@ export function initArchive() {
       { label: auto() ? '지금 저장 (확인 포함)' : '지금 ZIP으로 내려받기', icon: 'download', onClick: saveNow },
       auto() ? { label: 'ZIP으로도 내려받기', icon: 'download', onClick: saveZip } : null,
       { label: '백업 기록에서 복원', icon: 'undo', onClick: openBackups },
+      isTeacher() && app.mode === 'lesson' ? { label: `이번 수업: ${app.course?.info().week ? app.course.info().week + '주차' : '주차 미정'}`, hint: '바꾸기', icon: 'calendar', onClick: () => setTimeout(() => app.course.pick(), 0) } : null,
       isTeacher() ? { sep: true } : null,
       isTeacher() ? { label: '레슨 비서에 보내기', hint: '나만', icon: 'share', onClick: assistantDialog } : null,
       isTeacher() && app.mode === 'lesson' ? { label: '레슨생 기기에 수업 기록 저장시키기', icon: 'users', disabled: !app.peers.size, onClick: () => { app.net.eph({ t: 'archive-now' }); toast('레슨생 기기에 저장을 요청했어요'); } } : null,
@@ -418,7 +469,7 @@ export function initArchive() {
     ], { align: 'right' });
   };
   paint();
-  app.archive = { saveAll, saveZip, saveNow, endFlow, snapshot, openBackups, assistantDialog };
+  app.archive = { saveAll, saveZip, saveNow, endFlow, snapshot, openBackups, assistantDialog, hookDialog };
 }
 
 // ── 압축 없는 ZIP 만들기 (외부 라이브러리 없이, 한글 파일명 UTF-8) ──
