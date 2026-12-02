@@ -1,0 +1,206 @@
+// 빠른 공유: 어디서든 파일을 끌어다 놓기·붙여넣기·[공유] 버튼
+// - 사진: 올리는 즉시 상대 화면에 바로 뜸 (큰 사진은 가벼운 미리보기부터 먼저 보냄)
+// - 음원: 모두의 기기에서 같은 순간에 재생되는 '같이 듣기' 플레이어 (원본 파일을 각자 받아서 재생 → 음질 손실 0)
+// - 악보 PDF: 모두 악보 탭에 바로 열림
+import { app, $, h, icon, on, emit, toast, fmtBytes, download } from './util.js';
+import { uploadFile, addFileRecord } from './files.js';
+import { clock } from './clock.js';
+
+const kindOf = (name, type = '') => {
+  if (/^image\//.test(type) || /\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i.test(name)) return 'image';
+  if (/^audio\//.test(type) || /\.(wav|aiff?|flac|mp3|m4a|caf|ogg|aac)$/i.test(name)) return 'audio';
+  if (/^video\//.test(type) || /\.(mp4|mov|webm|m4v)$/i.test(name)) return 'video';
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) return 'pdf';
+  return 'file';
+};
+
+export function initShare() {
+  const player = app.doc.getMap('player');
+
+  // ── 보내기 ──
+  const input = h('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,audio/*,video/*,application/pdf,.mid,.midi,.wav,.aif,.aiff,.flac,.m4a,.mp3',
+    onchange: () => { shareFiles([...input.files]); input.value = ''; } });
+  document.body.append(input);
+  const btn = $('#btnShare');
+  btn.replaceChildren(h('span', { html: icon('share', 16) }), h('span', { class: 'hide-narrow' }, '공유'));
+  btn.title = '사진·음원·악보 바로 공유 (끌어다 놓기·붙여넣기도 돼요)';
+  btn.onclick = () => input.click();
+
+  // 방 어디에든 끌어다 놓기 (자료함 탭은 자체 업로드)
+  const room = $('#room');
+  let overlay = null;
+  const showDrop = on => {
+    if (on && !overlay) { overlay = h('div', { class: 'drop-overlay' }, h('div', {}, h('span', { html: icon('share', 34) }), h('b', {}, '놓으면 바로 공유돼요'), h('span', { class: 'muted small' }, '사진은 상대 화면에 바로 뜨고, 음원은 같이 듣기로 재생돼요'))); room.append(overlay); }
+    if (!on && overlay) { overlay.remove(); overlay = null; }
+  };
+  const inFiles = e => e.target.closest?.('.tab-pane[data-pane="files"]');
+  room.addEventListener('dragover', e => { if (inFiles(e) || !e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); showDrop(true); });
+  room.addEventListener('dragleave', e => { if (!e.relatedTarget || !room.contains(e.relatedTarget)) showDrop(false); });
+  room.addEventListener('drop', e => {
+    showDrop(false);
+    if (inFiles(e) || !e.dataTransfer?.files?.length) return;
+    e.preventDefault(); shareFiles([...e.dataTransfer.files]);
+  });
+  // 스크린샷·사진 붙여넣기 (글 쓰는 중이 아닐 때)
+  addEventListener('paste', e => {
+    if (room.hidden || e.target.closest?.('input, textarea, [contenteditable]')) return;
+    const fs = [...(e.clipboardData?.files || [])];
+    if (fs.length) { e.preventDefault(); shareFiles(fs.map((f, i) => f.name && f.name !== 'image.png' ? f : new File([f], `붙여넣은 이미지 ${new Date().toLocaleTimeString('ko-KR')}${i ? '-' + i : ''}.png`, { type: f.type }))); }
+  });
+
+  async function shareFiles(fs) {
+    for (const f of fs) {
+      const kind = kindOf(f.name, f.type);
+      const t = toast(`'${f.name}' 공유 중…`, { timeout: 0 });
+      const msg = t.querySelector('.toast-msg');
+      const prog = p => { msg.textContent = `'${f.name}' 공유 중… ${Math.round(p * 100)}%`; };
+      try {
+        if (kind === 'image') {
+          // 큰 사진·HEIC는 가벼운 미리보기를 먼저 보내서 상대가 바로 보게 함
+          const pv = await previewJpeg(f).catch(() => null);
+          let shown = null;
+          if (pv) {
+            const info = await uploadFile(pv, prog);
+            shown = { url: info.url, name: f.name };
+            app.net.eph({ t: 'share', kind: 'image', url: info.url, name: f.name, by: app.me.name });
+            msg.textContent = `'${f.name}' 상대에게 보였어요 · 원본 올리는 중…`;
+          }
+          const orig = await uploadFile(f, prog);
+          addFileRecord(orig, pv ? { preview: shown.url } : {});
+          if (!pv) app.net.eph({ t: 'share', kind: 'image', url: orig.url, name: f.name, by: app.me.name });
+          toast(`사진을 공유했어요: ${f.name}`);
+        } else {
+          const info = await uploadFile(f, prog);
+          addFileRecord(info);
+          if (kind === 'audio') { play({ url: info.url, name: f.name }); toast(`같이 듣기 시작: ${f.name}`); }
+          else if (kind === 'pdf') { emit('open-score', info); app.showTab('score'); app.net.eph({ t: 'share', kind: 'pdf', name: f.name, by: app.me.name }); toast(`악보로 열었어요: ${f.name}`); }
+          else { app.net.eph({ t: 'share', kind, url: info.url, name: f.name, size: info.size, by: app.me.name }); toast(`공유했어요: ${f.name}`); }
+        }
+      } catch (e) { toast(`공유 실패: ${f.name} (${e.message})`, { kind: 'warn' }); }
+      t.remove();
+    }
+  }
+
+  // ── 받기 ──
+  app.net.on('eph', m => {
+    const d = m.d || {};
+    if (d.t !== 'share') return;
+    if (d.kind === 'image') view({ url: d.url, name: d.name, by: d.by });
+    else if (d.kind === 'pdf') { app.showTab('score'); toast(`${d.by}님이 악보를 띄웠어요: ${d.name}`); }
+    else if (d.kind === 'video') view({ url: d.url, name: d.name, by: d.by, video: true });
+    else toast(`${d.by}님이 파일을 보냈어요: ${d.name}${d.size ? ` (${fmtBytes(d.size)})` : ''}`, { timeout: 10000, actions: [{ label: '받기', fn: () => { location.href = d.url + '?dl=1'; } }] });
+  });
+
+  // ── 사진·영상 보기 창 (화면을 가리지 않는 떠 있는 창) ──
+  let viewer = null;
+  function view(f, { broadcast = false } = {}) {
+    viewer?.remove();
+    const media = f.video ? h('video', { src: f.url, controls: true, playsInline: true, autoplay: true }) : h('img', { src: f.url, alt: f.name });
+    viewer = h('div', { class: 'viewer' },
+      h('div', { class: 'viewer-head' },
+        h('b', { class: 'viewer-name', title: f.name }, f.name), f.by ? h('span', { class: 'muted small' }, `· ${f.by}`) : null, h('span', { class: 'spacer' }),
+        !f.video ? h('button', { class: 'btn sm', title: '악보 탭에 띄워서 함께 필기', onclick: () => { emit('open-score', { name: f.name.replace(/\.(heic|heif)$/i, '.jpg'), url: f.url }); app.showTab('score'); close(); } }, h('span', { html: icon('pen', 14) }), '필기') : null,
+        h('button', { class: 'icon-btn sm', title: '크게 보기', html: icon('expand', 16), onclick: () => viewer.classList.toggle('big') }),
+        h('a', { class: 'icon-btn sm', title: '다운로드', href: f.url + '?dl=1', html: icon('download', 16) }),
+        h('button', { class: 'icon-btn sm', title: '닫기', html: icon('x', 16), onclick: () => close() })),
+      h('div', { class: 'viewer-body', ondblclick: () => viewer.classList.toggle('big') }, media));
+    const close = () => { viewer?.remove(); viewer = null; };
+    document.body.append(viewer);
+    if (broadcast) app.net.eph({ t: 'share', kind: f.video ? 'video' : 'image', url: f.url, name: f.name, by: app.me.name });
+  }
+
+  // ── 같이 듣기 플레이어 (Y 'player': url,name,playing,pos,at) ──
+  const audio = new Audio(); audio.preload = 'auto'; audio.crossOrigin = 'anonymous';
+  let routed = false;
+  function route() {
+    if (routed || !app.ctx) return;
+    try {
+      const src = app.ctx.createMediaElementSource(audio), g = app.ctx.createGain();
+      src.connect(g); g.connect(app.ctx.destination);
+      app.playerOut = g; routed = true; // 녹화 믹스에도 들어가도록 노출
+    } catch {}
+  }
+  const outLat = () => (app.ctx?.outputLatency || app.ctx?.baseLatency || 0);
+  const target = p => p.pos + (p.playing ? Math.max(0, clock.now() - p.at) / 1000 : 0) + (p.playing ? outLat() : 0);
+  let startTimer = null;
+  function play(f, pos = 0) {
+    app.doc.transact(() => { player.set('url', f.url); player.set('name', f.name); player.set('pos', pos); player.set('at', clock.now() + 700); player.set('playing', true); player.set('by', app.me.name); });
+  }
+  const P = () => ({ url: player.get('url'), name: player.get('name'), pos: player.get('pos') || 0, at: player.get('at') || 0, playing: !!player.get('playing'), by: player.get('by') });
+  function setState(playing, pos) { app.doc.transact(() => { player.set('pos', pos); player.set('at', clock.now() + (playing ? 400 : 0)); player.set('playing', playing); }); }
+
+  const bar = h('div', { class: 'player', hidden: true });
+  const nameEl = h('b', { class: 'player-name' });
+  const playBtn = h('button', { class: 'round-btn sm', onclick: () => { const p = P(); setState(!p.playing, p.playing ? audio.currentTime : (audio.ended ? 0 : audio.currentTime)); } });
+  const seek = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: 0, class: 'player-seek' });
+  let seeking = false;
+  seek.addEventListener('input', () => { seeking = true; timeEl.textContent = fmt(seek.value * (audio.duration || 0)) + ' / ' + fmt(audio.duration); });
+  seek.addEventListener('change', () => { seeking = false; const p = P(); setState(p.playing, seek.value * (audio.duration || 0)); });
+  const timeEl = h('span', { class: 'muted small player-time' }, '0:00');
+  const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; if (app.playerOut) app.playerOut.gain.value = +volIn.value; } });
+  const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });
+  bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seek, timeEl)), playBtn, volIn,
+    h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) location.href = p.url + '?dl=1'; } }), closeBtn);
+  $('#room').append(bar);
+
+  function sync() {
+    const p = P();
+    bar.hidden = !p.url;
+    if (!p.url) { audio.pause(); return; }
+    route();
+    if (!audio.src.endsWith(p.url)) { audio.src = p.url; }
+    nameEl.textContent = p.name || '';
+    playBtn.innerHTML = icon(p.playing ? 'stop' : 'play', 16);
+    playBtn.title = p.playing ? '모두 정지' : '모두 재생';
+    clearTimeout(startTimer);
+    if (!p.playing) { audio.pause(); try { audio.currentTime = p.pos; } catch {} return; }
+    const waitMs = clock.toLocalPerf(p.at) - performance.now() - outLat() * 1000;
+    if (waitMs > 5) {
+      try { audio.currentTime = p.pos; } catch {}
+      audio.pause();
+      startTimer = setTimeout(() => audio.play().catch(blocked), waitMs);
+    } else {
+      try { audio.currentTime = target(p); } catch {}
+      audio.play().catch(blocked);
+    }
+  }
+  function blocked() { toast('같이 듣기 소리를 켜려면 눌러주세요', { timeout: 0, actions: [{ label: '소리 켜기', fn: () => { app.ctx?.resume(); audio.play().catch(() => {}); } }] }); }
+  // 기기마다 재생 위치가 벌어지지 않게 계속 맞춤
+  setInterval(() => {
+    const p = P();
+    if (!p.url || !p.playing || audio.paused || !audio.duration) return;
+    const want = target(p), diff = audio.currentTime - want;
+    if (want > audio.duration) return;
+    if (Math.abs(diff) > 0.25) audio.currentTime = want;
+    else audio.playbackRate = Math.abs(diff) > 0.02 ? 1 - Math.max(-0.05, Math.min(0.05, diff)) : 1;
+  }, 1000);
+  audio.addEventListener('timeupdate', () => {
+    if (seeking || !audio.duration) return;
+    seek.value = audio.currentTime / audio.duration;
+    timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
+  });
+  audio.addEventListener('ended', () => { const p = P(); if (p.playing && p.by === app.me.name) setState(false, 0); });
+  player.observe(e => {
+    sync();
+    if (!e.transaction.local && player.get('url') && e.keysChanged.has('url')) toast(`${player.get('by') || '상대'}님이 음원을 틀었어요: ${player.get('name')}`, { timeout: 3500 });
+  });
+  app.net.on('welcome', () => setTimeout(sync, 300));
+  on('clock', () => { /* 시계가 맞춰지면 위치 재계산 */ });
+  sync();
+
+  app.share = { files: shareFiles, play, view, kindOf, audio };
+}
+
+// 큰 사진은 2400px JPEG 미리보기로 (HEIC·4MB 이상·기타 형식)
+async function previewJpeg(f) {
+  const light = /\.(jpe?g|png|webp|gif)$/i.test(f.name) && f.size < 2.5 * 1024 * 1024;
+  if (light) return null;
+  const bmp = await createImageBitmap(f);
+  const sc = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.88));
+  return new File([blob], f.name.replace(/\.[^.]+$/, '') + ' (미리보기).jpg', { type: 'image/jpeg' });
+}
+const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

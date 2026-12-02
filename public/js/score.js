@@ -235,8 +235,8 @@ export function initScore(pane) {
     for (const k of st.live.values()) if (k.sid === s && k.pg === st.page) drawStroke(ctx, k);
     if (st.drawing) drawStroke(ctx, st.drawing);
   }
-  function drawStroke(ctx, k) {
-    const W = st.W, p = k.p;
+  function drawStroke(ctx, k, W = st.W) {
+    const p = k.p;
     if (!p || p.length < 2) return;
     ctx.save();
     ctx.globalAlpha = k.a; ctx.strokeStyle = k.c; ctx.fillStyle = k.c;
@@ -352,6 +352,41 @@ export function initScore(pane) {
     const sid = ys.get('current'), arr = strokes.toArray();
     doc.transact(() => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].sid === sid && arr[i].pg === st.page && (all || arr[i].by === app.me.id)) strokes.delete(i, 1); });
   }
+  // 수업 기록용: 필기가 있는 모든 악보 페이지를 '악보 + 필기' PNG로 (화면과 별개로 그림)
+  app.scoreExport = async (W = 1400) => {
+    const out = [], all = strokes.toArray();
+    for (const [id, s] of scores.entries()) {
+      const pages = new Set(all.filter(k => k.sid === id).map(k => k.pg));
+      if (s.kind === 'staff') for (let i = 1; i <= (s.pages || 1); i++) pages.add(i);
+      if (!pages.size) continue; // 필기 없는 악보는 원본 파일이 자료함에 있음
+      let pdf = null, img = null;
+      try {
+        if (s.kind === 'pdf') pdf = await (await loadPdfJs()).getDocument(s.url).promise;
+        if (s.kind === 'image') { img = new Image(); img.src = s.url; await img.decode(); }
+      } catch { continue; }
+      for (const pg of [...pages].sort((a, b) => a - b)) {
+        const c = document.createElement('canvas'), ctx = c.getContext('2d');
+        let aspect = 1.414;
+        try {
+          if (pdf) {
+            if (pg > pdf.numPages) continue;
+            const page = await pdf.getPage(pg), vp1 = page.getViewport({ scale: 1 });
+            aspect = vp1.height / vp1.width; c.width = W; c.height = Math.round(W * aspect);
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+            await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: W / vp1.width }) }).promise;
+          } else if (img) {
+            aspect = img.naturalHeight / img.naturalWidth; c.width = W; c.height = Math.round(W * aspect);
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+          } else { c.width = W; c.height = Math.round(W * aspect); drawStaff(ctx, c.width, c.height); }
+        } catch { continue; }
+        for (const k of all) if (k.sid === id && k.pg === pg) drawStroke(ctx, k, W);
+        const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+        out.push({ name: `${s.name}${pages.size > 1 || pdf ? ` p${pg}` : ''}.png`, blob });
+      }
+    }
+    return out;
+  };
+
   function exportPng() {
     const c = h('canvas', { width: bg.width, height: bg.height });
     const ctx = c.getContext('2d'); ctx.drawImage(bg, 0, 0); ctx.drawImage(ink, 0, 0);

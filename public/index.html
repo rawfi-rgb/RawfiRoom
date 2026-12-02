@@ -12,7 +12,8 @@
   <meta name="apple-mobile-web-app-title" content="RawfiRoom">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -78,6 +79,7 @@
         <p id="pjRoleDesc" class="muted small"></p>
         <label class="field"><span class="field-label">이름</span>
           <input id="pjName" class="input lg" maxlength="30" placeholder="이름을 입력하세요" autocomplete="name"></label>
+        <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">끄면 스피커용 에코 제거를 켜요 (하울링 방지)</span></span><input type="checkbox" class="switch" id="pjPhones" checked></label>
         <button class="btn primary lg" id="pjEnter">입장하기</button>
         <p id="pjMsg" class="muted small"></p>
       </form>
@@ -96,6 +98,9 @@
       </div>
       <div class="people" id="people"></div>
       <div class="tb-right">
+        <button class="btn sm metro-top" id="btnMetro"></button>
+        <button class="btn sm" id="btnShare"></button>
+        <button class="btn sm" id="btnArchive"></button>
         <button class="btn sm rec-btn" id="btnRec"></button>
         <button class="btn sm teacher-only lesson-only" id="btnTeacherTools"></button>
         <button class="btn sm student-only" id="btnHand"></button>
@@ -116,6 +121,7 @@
           <button class="ctrl" id="btnMic" title="마이크"></button>
           <button class="ctrl" id="btnCam" title="카메라"></button>
           <button class="ctrl" id="btnScreen" title="화면 공유"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
+          <button class="ctrl" id="btnDaw" title="Logic Pro 소리 실시간 공유" hidden></button>
           <button class="ctrl" id="btnReqScreen" title="레슨생 화면 요청" hidden><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 13V7M9 10l3 3 3-3"/></svg></button>
           <button class="ctrl" id="btnFocus" title="탭 크게"></button>
         </div>

@@ -1,12 +1,14 @@
 // 영상 무대: 참가자 카메라·화면공유 타일, 원격 오디오 재생, 하단 컨트롤
-import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead } from './util.js';
+import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead, menu } from './util.js';
 import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState } from './media.js';
 
 export function initStage() {
   const S = app.settings;
   const mainEl = $('#stageMain'), strip = $('#stageStrip');
   const remote = new Map(), tiles = new Map(), audios = new Map();
-  let pinned = null, preview = null, previewTrack = null;
+  let pinned = null, preview = null, previewTrack = null, lastItems = [], curMain = null;
+  // 큰 화면에 띄울 대상을 순서대로 바꾸기 (단축키 S)
+  app.stage = { cycle() { if (!lastItems.length) return; const i = lastItems.findIndex(x => x.key === curMain); pinned = lastItems[(i + 1) % lastItems.length].key; render(); toast(`큰 화면: ${lastItems.find(x => x.key === pinned)?.name}`, { timeout: 1500 }); } };
 
   on('remote-media', ({ id, media: md }) => {
     if (Object.keys(md).length) remote.set(id, md); else remote.delete(id);
@@ -55,11 +57,13 @@ export function initStage() {
     if (previewTrack !== media.cam) { previewTrack = media.cam; preview = media.cam ? new MediaStream([media.cam]) : null; }
     items.push({ key: 'me:cam', name: `${app.me?.name || '나'} (나)`, stream: preview, video: !!media.cam && media.camOn, micOff: !media.micOn || !media.mic, mirror: true, local: true, daw: !!media.daw });
 
+    lastItems = items;
     const pick = pinned && items.find(i => i.key === pinned)
       || items.find(i => i.screen && !i.local) || items.find(i => i.remote && i.video) || items.find(i => i.remote)
       || items.find(i => i.screen) || items[items.length - 1];
     const keep = new Set(items.map(i => i.key));
     for (const [k, t] of tiles) if (!keep.has(k)) { t.v.srcObject = null; t.el.remove(); tiles.delete(k); }
+    curMain = pick?.key;
     mainEl.replaceChildren(tileFor(pick, true));
     strip.replaceChildren(...items.filter(i => i !== pick).map(i => tileFor(i, false)));
     for (const t of tiles.values()) if (t.v.srcObject && t.v.paused) t.v.play().catch(() => {});
@@ -94,7 +98,13 @@ export function initStage() {
   const btnMic = $('#btnMic'), btnCam = $('#btnCam'), btnScreen = $('#btnScreen'), btnReq = $('#btnReqScreen'), btnFocus = $('#btnFocus');
   btnMic.onclick = () => setMicOn(!media.micOn);
   btnCam.onclick = () => setCamOn(!(media.camOn && media.cam));
-  btnScreen.onclick = () => (media.screen ? stopScreen() : startScreen());
+  btnScreen.onclick = () => {
+    if (!media.screen) return startScreen();
+    menu(btnScreen, [
+      { label: '다른 창·화면으로 바꾸기', hint: '끊김 없이', icon: 'screen', onClick: startScreen },
+      { label: '화면 공유 중지', icon: 'stop', danger: true, onClick: stopScreen },
+    ]);
+  };
   btnReq.onclick = () => {
     if (!app.peers.size) return toast('아직 들어온 레슨생이 없어요');
     app.net.eph({ t: 'share-req' }); toast('화면 공유를 요청했어요');

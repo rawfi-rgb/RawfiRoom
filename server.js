@@ -132,6 +132,40 @@ function handleUpload(req, res, url) {
 function icsEscape(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
 function icsDate(d) { return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
 
+function vevent(l, id, link) {
+  const start = new Date(l.start);
+  const end = new Date(start.getTime() + (l.dur || 60) * 60000);
+  return [
+    'BEGIN:VEVENT', `UID:${id}@rawfiroom`, `DTSTAMP:${icsDate(new Date(l.ts || Date.now()))}`,
+    `DTSTART:${icsDate(start)}`, `DTEND:${icsDate(end)}`,
+    `SUMMARY:${icsEscape(l.title || '레슨')}`,
+    `DESCRIPTION:${icsEscape((l.memo ? l.memo + '\n\n' : '') + 'RawfiRoom 입장 링크: ' + link)}`,
+    `LOCATION:${icsEscape(link)}`, `URL:${link}`,
+    'BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:30분 후 레슨', 'END:VALARM',
+    'END:VEVENT',
+  ];
+}
+const baseUrl = req => `${req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http')}://${req.headers.host}`;
+
+// 캘린더 구독(webcal): 이 방에서 확정된 레슨 전체. 한 번 구독하면 새 레슨이 캘린더에 자동으로 들어감
+function handleCalFeed(req, res, roomId) {
+  // 서버가 재시작돼 기록이 아직 복원되지 않았으면(참가자가 다시 접속하면 복원됨) 빈 캘린더 대신 503
+  // → 캘린더 앱은 오류일 때 기존 일정을 그대로 유지해서 레슨이 사라지지 않음
+  if (!fs.existsSync(roomPaths(roomId).bin) && !rooms.get(roomId)?.clients.size) {
+    res.writeHead(503, { 'Retry-After': '900', 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('room not loaded yet');
+  }
+  const room = getRoom(roomId);
+  const link = `${baseUrl(req)}/r/${roomId}`;
+  const events = [];
+  for (const [id, l] of room.doc.getMap('lessons').entries()) if (l && l.status === 'confirmed') events.push(...vevent(l, id, link));
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//RawfiRoom//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    `X-WR-CALNAME:RawfiRoom 레슨 (${roomId})`, 'X-WR-TIMEZONE:Asia/Seoul',
+    'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M', ...events, 'END:VCALENDAR', ''].join('\r\n');
+  res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
 function handleIcs(req, res, roomId, lessonId) {
   const room = getRoom(roomId);
   const l = room.doc.getMap('lessons').get(lessonId);
@@ -179,6 +213,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, { mode: r.doc.getMap('room').get('mode') || 'lesson', online: r.clients.size });
     }
     if (req.method === 'POST' && p === '/api/upload') return handleUpload(req, res, url);
+    if ((m = p.match(/^\/api\/cal\/([a-z0-9-]+)\.ics$/)) && ROOM_RE.test(m[1])) return handleCalFeed(req, res, m[1]);
     if ((m = p.match(/^\/api\/ics\/([a-z0-9-]+)\/([a-z0-9]+)\.ics$/)) && ROOM_RE.test(m[1])) return handleIcs(req, res, m[1], m[2]);
     if ((m = p.match(/^\/files\/([a-z0-9-]+)\/([a-f0-9]+__[^/]+)$/)) && ROOM_RE.test(m[1])) {
       return serveFile(req, res, path.join(DATA, 'files', m[1], m[2]), url.searchParams.has('dl'));
@@ -206,7 +241,7 @@ wss.on('connection', (ws, req) => {
   const roomId = url.searchParams.get('room') || '';
   if (!ROOM_RE.test(roomId)) return ws.close(1008, 'bad room');
   const room = getRoom(roomId);
-  const id = crypto.randomBytes(4).toString('hex');
+  let id = crypto.randomBytes(4).toString('hex');
   let me = null;
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
@@ -215,16 +250,22 @@ wss.on('connection', (ws, req) => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join' && !me) {
+      // 클라이언트가 고른 id(cid)를 재사용 → 재접속해도 상대 쪽 P2P 연결을 그대로 유지
+      if (typeof m.cid === 'string' && /^[a-f0-9]{8}$/.test(m.cid)) id = m.cid;
+      const boot = typeof m.boot === 'string' ? m.boot.slice(0, 16) : '';
+      const prev = room.clients.get(id);
+      const fresh = !!prev && prev.boot !== boot; // 페이지를 새로 연 경우 → 상대가 연결을 새로 만들어야 함 (서버 재시작 후엔 클라이언트가 boot로 판단)
+      if (prev) { prev.replaced = true; try { prev.ws.terminate(); } catch {} room.clients.delete(id); }
       let role = 'student';
       if (m.hostKey && typeof m.hostKey === 'string') {
         if (!room.hostKey) { room.hostKey = m.hostKey; persist(room); }
         if (room.hostKey === m.hostKey) role = 'teacher';
       }
-      me = { ws, id, name: String(m.name || '게스트').slice(0, 40), role };
-      const peers = [...room.clients.values()].map(c => ({ id: c.id, name: c.name, role: c.role }));
+      me = { ws, id, boot, name: String(m.name || '게스트').slice(0, 40), role };
+      const peers = [...room.clients.values()].map(c => ({ id: c.id, name: c.name, role: c.role, boot: c.boot }));
       room.clients.set(id, me);
       send(ws, { t: 'welcome', id, role, peers, y: Buffer.from(Y.encodeStateAsUpdate(room.doc)).toString('base64') });
-      broadcast(room, { t: 'peer-join', id, name: me.name, role }, id);
+      broadcast(room, { t: 'peer-join', id, name: me.name, role, boot, rejoin: !!prev, fresh }, id);
       return;
     }
     if (!me) return;
@@ -253,7 +294,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
-    if (!me) return;
+    if (!me || me.replaced || room.clients.get(id) !== me) return;
     room.clients.delete(id);
     broadcast(room, { t: 'peer-leave', id });
   });
@@ -266,6 +307,10 @@ setInterval(() => {
     try { ws.ping(); } catch {}
   }
 }, 25000);
+
+// 예기치 못한 오류로 서버 전체가 죽어 수업이 끊기지 않게
+process.on('uncaughtException', e => console.error('uncaught', e));
+process.on('unhandledRejection', e => console.error('unhandled', e));
 
 server.listen(PORT, () => {
   console.log(`\n  🎹 RawfiRoom 서버 실행 중 → http://localhost:${PORT}\n`);

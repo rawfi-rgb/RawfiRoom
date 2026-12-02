@@ -98,7 +98,7 @@ export function initInstruments(pane) {
   const held = new Map();
   const typing = t => t.closest?.('input,textarea,select,[contenteditable="true"]');
   addEventListener('keydown', e => {
-    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || typing(e.target)) return;
     if (e.code === 'KeyZ') return shift(-1);
     if (e.code === 'KeyX') return shift(1);
     if (e.code === 'Space') { e.preventDefault(); return localCC(64, 127, 'key'); }

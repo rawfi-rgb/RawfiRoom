@@ -1,7 +1,7 @@
 // 수업 녹화: ① 영상+소리(MP4/WebM, 화면 합성) ② 소리만 무손실 WAV
 // 소리는 내 마이크·DAW(원음), 상대 소리, 내장 악기를 한 스테레오 버스로 믹스해서 기록.
 // 녹화 시작/정지는 모든 참가자에게 표시돼요.
-import { app, $, h, icon, on, toast, menu, download, setSetting, fmtBytes, peerName } from './util.js';
+import { app, $, h, icon, on, emit, toast, menu, download, setSetting, fmtBytes, peerName } from './util.js';
 import { media } from './media.js';
 import { uploadFile, addFileRecord } from './files.js';
 
@@ -26,7 +26,9 @@ export function initRecorder() {
     dest.channelCount = 2;
     bus.connect(dest);
     app.synth.master.connect(bus); // 내장 악기
-    return { bus, dest, srcs: new Map() };
+    const player = app.playerOut || null; // 같이 듣기 음원
+    player?.connect(bus);
+    return { bus, dest, srcs: new Map(), player };
   }
   function rewire() {
     const want = new Map();
@@ -46,6 +48,7 @@ export function initRecorder() {
   function teardownMix(mix) {
     for (const n of mix.srcs.values()) try { n.node.disconnect(); } catch {}
     try { app.synth.master.disconnect(mix.bus); } catch {}
+    try { mix.player?.disconnect(mix.bus); } catch {}
     try { mix.bus.disconnect(); } catch {}
   }
 
@@ -171,6 +174,7 @@ export function initRecorder() {
   }
 
   function finished(blob, name, dur) {
+    emit('recording-done', { blob, name }); // 수업 기록 폴더가 연결돼 있으면 자동 저장
     const dlg = $('#dlg');
     const upBtn = h('button', { class: 'btn', onclick: async () => {
       upBtn.disabled = true; upBtn.textContent = '올리는 중…';

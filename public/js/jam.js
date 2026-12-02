@@ -55,10 +55,25 @@ export function initJam(pane) {
       if (tM > nowM + 160) break;
       const perf = clock.toLocalPerf(tM), idx = nextBeat % j.beats;
       click(perfToCtx(perf), idx === 0);
-      setTimeout(() => flash(idx), Math.max(0, perf - performance.now()));
+      setTimeout(() => { flash(idx); emit('beat', { idx, beats: j.beats }); }, Math.max(0, perf - performance.now()));
       nextBeat++;
     }
   }, 20);
+
+  // 어디서든(상단 메트로놈 버튼 등) 쓰는 공유 메트로놈 API
+  const canControl = () => canLead() || ![...app.peers.values()].some(p => p.role === 'teacher');
+  app.metro = {
+    state: st, canControl, gain: metroGain,
+    start(bpm = st().bpm, beats = st().beats) {
+      app.doc.transact(() => { jam.set('bpm', bpm); jam.set('beats', beats); jam.set('startAt', clock.now() + 900); jam.set('running', true); });
+    },
+    stop() { jam.set('running', false); },
+    set(bpm, beats) {
+      const j = st();
+      app.doc.transact(() => { jam.set('bpm', bpm); jam.set('beats', beats); if (j.running) jam.set('startAt', clock.now() + 600); });
+    },
+    setVol(v) { setSetting('metroVol', v); metroGain.gain.value = v; },
+  };
 
   // ── 마디 싱크: 상대 소리를 정확히 N마디 늦춰 박에 맞춤 ──
   const barActive = () => { const j = st(); return j.running && j.mode === 'bar'; };
@@ -162,8 +177,7 @@ export function initJam(pane) {
   const bpmIn = h('input', { class: 'input bpm', type: 'number', min: 30, max: 260, value: st().bpm });
   const beatsSel = h('select', { class: 'select sm' }, ...[2, 3, 4, 5, 6, 7].map(b => h('option', { value: b, selected: b === st().beats }, `${b}/4`)));
   const startBtn = h('button', { class: 'btn primary lg metro-btn', onclick: () => {
-    if (st().running) jam.set('running', false);
-    else app.doc.transact(() => { jam.set('bpm', +bpmIn.value || 90); jam.set('beats', +beatsSel.value); jam.set('startAt', clock.now() + 1200); jam.set('running', true); });
+    if (st().running) app.metro.stop(); else app.metro.start(+bpmIn.value || 90, +beatsSel.value);
   } });
   const dots = h('div', { class: 'beat-dots' });
   const modeSeg = h('div', { class: 'seg' },
@@ -210,7 +224,7 @@ export function initJam(pane) {
       h('div', { class: 'row wrap' }, h('label', { class: 'row tight' }, 'BPM', bpmIn), tapBtn, beatsSel, h('span', { class: 'spacer' }), startBtn),
       dots,
       h('label', { class: 'field' }, h('span', { class: 'field-label' }, '메트로놈 볼륨 (내 기기)'),
-        h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: S.metroVol, oninput: e => { setSetting('metroVol', +e.target.value); metroGain.gain.value = +e.target.value; } })),
+        h('input', { class: 'metro-vol', type: 'range', min: 0, max: 1, step: 0.01, value: S.metroVol, oninput: e => app.metro.setVol(+e.target.value) })),
       h('p', { class: 'muted small' }, '클릭 소리는 네트워크로 보내지 않고, 시계를 맞춘 뒤 각자 기기에서 동시에 울려요. 그래서 메트로놈 자체에는 지연이 없어요.'),
       leadNote),
     sec('③ 합주 방식', true,
@@ -249,7 +263,7 @@ export function initJam(pane) {
     d.classList.add('on'); setTimeout(() => d.classList.remove('on'), 110);
   }
   function render() {
-    const j = st(), lead = canLead() || ![...app.peers.values()].some(p => p.role === 'teacher');
+    const j = st(), lead = canControl();
     if (document.activeElement !== bpmIn) bpmIn.value = j.bpm;
     beatsSel.value = j.beats; barsSel.value = j.bars;
     dots.replaceChildren(...Array.from({ length: j.beats }, (_, i) => h('i', { class: i === 0 ? 'accent' : '' })));
@@ -275,7 +289,7 @@ export function initJam(pane) {
     bigLat.className = 'lat-big ' + g.cls;
   }
   on('stats', renderLat); on('clock', renderLat);
-  on('setting', ({ k }) => { if (k === 'jamLowLatency') lowToggle.checked = S.jamLowLatency; });
+  on('setting', ({ k }) => { if (k === 'jamLowLatency') lowToggle.checked = S.jamLowLatency; if (k === 'metroVol') for (const r of pane.querySelectorAll('.metro-vol')) r.value = S.metroVol; });
   on('peers', render);
   render();
 }

@@ -1,0 +1,14 @@
+name: keepalive
+# Render 무료 서버는 15분 동안 접속이 없으면 잠들어서 첫 접속이 50초쯤 걸려요.
+# 10분마다 살짝 깨워서 수업 시작할 때 바로 열리게 해요. (무료 750시간/월 안에서 24시간 운영 가능)
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: 서버 깨우기
+        run: curl -fsS -m 90 -o /dev/null -w "%{http_code} %{time_total}s\n" https://rawfiroom.onrender.com/api/config || true

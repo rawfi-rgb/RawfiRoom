@@ -15,6 +15,11 @@ import { initNotes } from './notes.js';
 import { initFiles } from './files.js';
 import { initSchedule } from './schedule.js';
 import { initSettings } from './settings.js';
+import { initMetro } from './metro.js';
+import { initShare } from './share.js';
+import { initArchive } from './archive.js';
+import { initDawSync } from './dawsync.js';
+import { initQuick } from './quick.js';
 
 const TABS = [
   { id: 'score', label: '악보', icon: 'score' },
@@ -94,6 +99,15 @@ async function prejoin(roomId) {
   for (const b of seg.children) b.onclick = () => { mode = b.dataset.mode; store.set('lr.mode.' + roomId, mode); paintMode(); };
   paintMode();
 
+  const phones = $('#pjPhones');
+  phones.checked = app.settings.headphones !== false;
+  phones.onchange = () => {
+    setSetting('headphones', phones.checked);
+    // 헤드폰 없이 스피커로 들으면 상대 소리가 내 마이크로 되돌아가므로 에코 제거를 켬
+    if (mode !== 'jam') { setSetting('instrumentMode', phones.checked); openMic(); }
+    $('#pjMsg').textContent = phones.checked ? '헤드폰: 악기 소리를 원음 그대로 보내요.' : '스피커: 하울링이 없도록 에코 제거를 켰어요 (악기 음질은 조금 줄어요).';
+  };
+
   const nameIn = $('#pjName');
   nameIn.value = store.get('lr.name', '');
   const video = $('#pjVideo'), pjMic = $('#pjMic'), pjCam = $('#pjCam');
@@ -142,6 +156,7 @@ async function join(roomId, name, hostKey, wantMode) {
 
   const net = app.net = new Net(roomId, name, hostKey);
   app.doc = net.doc;
+  await net.loadCache(); // 이 기기에 보관한 방 기록 먼저 (서버 기록이 사라졌어도 복원)
   app.me = { id: null, name, role: hostKey ? 'teacher' : 'student' };
   net.on('welcome', msg => {
     const wasTeacher = isTeacher();
@@ -160,14 +175,21 @@ async function join(roomId, name, hostKey, wantMode) {
     wantMode = null;
     applyMode(roomMap.get('mode') || 'lesson');
   });
-  net.on('peer-join', msg => { app.peers.set(msg.id, msg); emit('peers'); toast(`${msg.name}님이 들어왔어요`); });
+  net.on('peer-join', msg => { app.peers.set(msg.id, msg); emit('peers'); if (!msg.rejoin && !app.rtc?.peers.has(msg.id)) toast(`${msg.name}님이 들어왔어요`); });
   net.on('peer-leave', msg => {
     const p = app.peers.get(msg.id);
     app.peers.delete(msg.id); app.peerState.delete(msg.id);
     emit('peers'); emit('peer-left', msg.id);
     if (p) toast(`${p.name}님이 나갔어요`);
   });
-  net.on('disconnected', () => { setConn(false); app.peers.clear(); emit('peers'); });
+  // 서버 연결이 잠깐 끊겨도(재배포·와이파이 전환) 상대와의 음성·영상은 P2P로 계속돼요
+  let downToast = null, downTimer = null;
+  net.on('disconnected', () => {
+    setConn(false);
+    clearTimeout(downTimer);
+    downTimer = setTimeout(() => { if (!net.ready) downToast = toast('서버에 다시 연결하는 중… 통화는 계속돼요 (필기·가사 동기화는 연결되면 자동으로 합쳐져요)', { timeout: 0 }); }, 4000);
+  });
+  net.on('welcome', () => { clearTimeout(downTimer); downToast?.remove(); downToast = null; });
 
   app.rtc = new RTC(net, ice);
   if (media.cam) app.rtc.setTrack('cam', media.cam, 'video');
@@ -187,7 +209,13 @@ async function join(roomId, name, hostKey, wantMode) {
   initSchedule(pane('sched'));
   initSettings(pane('settings'));
   initTopbar();
+  initMetro();
+  initShare();
+  initArchive();
+  initDawSync();
+  initQuick(TABS);
   initGutter();
+  keepAwake();
   showTab(TABS.some(t => t.id === app.settings.tab) ? app.settings.tab : 'score');
 
   if (app.midi.supported) app.midi.init().then(() => emit('midi-devices'));
@@ -240,7 +268,7 @@ function applyMode(mode) {
     if (!S.instrumentMode) { setSetting('instrumentMode', true); openMic(); }
     $('#dock').classList.remove('closed');
     showTab('jam');
-    toast('합주 모드: 저지연 오디오·악기 원음·영상 최소화를 켰어요. 헤드폰과 유선 랜을 쓰세요.', { timeout: 6000 });
+    toast(S.headphones === false ? '합주 모드는 헤드폰이 꼭 필요해요 — 스피커면 상대에게 소리가 되돌아가요. 헤드폰을 연결하세요.' : '합주 모드: 저지연 오디오·악기 원음·영상 최소화를 켰어요. 헤드폰과 유선 랜을 쓰세요.', { timeout: 7000, kind: S.headphones === false ? 'warn' : '' });
   } else if (mode === 'meeting') {
     renego(false);
     if (S.instrumentMode) { setSetting('instrumentMode', false); openMic(); }
@@ -248,7 +276,8 @@ function applyMode(mode) {
     toast('미팅 모드: 모두 같은 권한이에요. 대화용으로 에코 제거를 켰어요 (악기 소리를 보낼 땐 설정에서 원음 모드).', { timeout: 6000 });
   } else {
     renego(false);
-    if (!S.instrumentMode) { setSetting('instrumentMode', true); openMic(); }
+    const raw = S.headphones !== false; // 헤드폰이면 원음, 스피커면 에코 제거
+    if (S.instrumentMode !== raw) { setSetting('instrumentMode', raw); openMic(); }
     if (!first) { showTab('score'); toast('레슨 모드로 바뀌었어요'); }
   }
 }
@@ -304,10 +333,21 @@ function initTopbar() {
   inv.onclick = openInvite;
   $('#waitingInvite').onclick = openInvite;
   $('#btnLeave').onclick = () => {
+    leaving = true;
     app.net.close();
     for (const t of [media.cam, media.mic, media.daw, ...(media.screen?.getTracks() || [])]) t?.stop();
     location.href = '/';
   };
+}
+
+// 수업 중 화면 꺼짐 방지(iPad·노트북) + 실수로 창을 닫을 때 확인
+let leaving = false;
+function keepAwake() {
+  let lock = null;
+  const req = async () => { try { if (document.visibilityState === 'visible' && !lock) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } } catch {} };
+  req();
+  document.addEventListener('visibilitychange', req);
+  addEventListener('beforeunload', e => { if (!leaving && app.peers.size) { e.preventDefault(); e.returnValue = ''; } });
 }
 
 function chime() {

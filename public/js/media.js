@@ -102,13 +102,18 @@ export async function startScreen() {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
     });
-    stopScreen();
+    // 이미 공유 중이면 트랙만 바꿔 끼움 → 재연결 없이 즉시 다른 창/화면으로 전환
+    const old = media.screen;
     media.screen = s;
     for (const t of s.getTracks()) {
       if (t.kind === 'video') t.contentHint = 'detail';
       else t.contentHint = 'music';
       t.addEventListener('ended', () => { if (media.screen === s) stopScreen(); });
       app.rtc?.setTrack('screen', t, t.kind);
+    }
+    if (old) {
+      if (!s.getAudioTracks().length && old.getAudioTracks().length) app.rtc?.setTrack('screen', null, 'audio');
+      for (const t of old.getTracks()) t.stop();
     }
     emit('local-media');
   } catch (e) {

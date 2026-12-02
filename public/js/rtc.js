@@ -1,8 +1,11 @@
 // WebRTC P2P: 고음질 스테레오 Opus, 저지연 재생, MIDI 데이터채널, 화면공유 (Perfect Negotiation)
-import { app, emit } from './util.js';
+import { app, emit, toast } from './util.js';
+
+// 저지연 오디오(Opus 10ms 프레임): 합주 모드이거나 Logic(DAW) 실시간 공유 중일 때
+export const lowLatAudio = () => !!(app.settings.jamLowLatency || app.dawLive);
 
 // Opus를 스테레오·최대 비트레이트·FEC·DTX 꺼짐으로 설정 (음악용)
-export function mungeSdp(sdp, kbps, low = app.settings.jamLowLatency) {
+export function mungeSdp(sdp, kbps, low = lowLatAudio()) {
   if (low) sdp = sdp.replace(/a=(max)?ptime:\d+\r\n/g, '');
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
   if (!m) return sdp;
@@ -25,14 +28,42 @@ export class RTC {
   constructor(net, iceServers) {
     this.net = net; this.ice = iceServers;
     this.peers = new Map();
+    this.present = new Set(); // 지금 서버에 붙어 있는 참가자
     this.local = { cam: null, daw: null, screen: null }; // kind -> MediaStream (컨테이너)
     this.audioKbps = app.settings.audioKbps;
 
-    net.on('welcome', m => { this.closeAll(); for (const p of m.peers) this.addPeer(p.id); });
-    net.on('peer-join', m => this.addPeer(m.id));
-    net.on('peer-leave', m => this.removePeer(m.id));
+    // 서버 재접속: 이미 연결된 P2P 통화는 그대로 두고, 바뀐 사람만 정리
+    net.on('welcome', m => {
+      const want = new Map(m.peers.map(p => [p.id, p]));
+      for (const id of [...this.peers.keys()]) {
+        const w = want.get(id), p = this.peers.get(id);
+        if (w && p.boot && w.boot && p.boot !== w.boot) this.removePeer(id);
+        else if (!w) {
+          // 상대가 아직 서버에 다시 안 붙었을 수 있음(같이 재접속 중) → 15초 기다렸다가 정리
+          clearTimeout(p.graceTimer);
+          p.graceTimer = setTimeout(() => { if (!this.present.has(id)) this.removePeer(id); }, 15000);
+        }
+      }
+      this.present = new Set(want.keys());
+      for (const w of m.peers) {
+        const p = this.peers.get(w.id) || this.addPeer(w.id);
+        p.boot = w.boot;
+        if (['failed', 'disconnected'].includes(p.pc.connectionState)) this.kick(p);
+      }
+      this.sendStreamMap();
+    });
+    net.on('peer-join', m => {
+      this.present.add(m.id);
+      const p = this.peers.get(m.id);
+      if (p) clearTimeout(p.graceTimer);
+      if (p && (m.fresh || (p.boot && m.boot && p.boot !== m.boot))) this.removePeer(m.id); // 상대가 새로고침함 → 새 연결
+      const q = this.peers.get(m.id) || this.addPeer(m.id);
+      q.boot = m.boot;
+      this.sendStreamMap(m.id);
+    });
+    net.on('peer-leave', m => { this.present.delete(m.id); this.removePeer(m.id); });
     net.on('signal', m => this.onSignal(m.from, m.data));
-    net.on('disconnected', () => this.closeAll());
+    // 서버 연결이 끊겨도 P2P 음성·영상은 계속 흐르므로 끊지 않음
     net.on('eph', m => {
       const d = m.d || {};
       if (d.t === 'streams') this.onStreamMap(m.from, d.map);
@@ -47,7 +78,7 @@ export class RTC {
   addPeer(id) {
     if (this.peers.has(id)) return this.peers.get(id);
     const pc = new RTCPeerConnection({ iceServers: this.ice, bundlePolicy: 'max-bundle' });
-    const p = { id, pc, polite: app.me.id < id, makingOffer: false, ignoreOffer: false, senders: new Map(), rstreams: new Map(), kinds: {} };
+    const p = { id, pc, polite: app.me.id < id, makingOffer: false, ignoreOffer: false, senders: new Map(), rstreams: new Map(), kinds: {}, fails: 0, boot: null };
     this.peers.set(id, p);
 
     // 협상 없이 열리는 저지연 데이터채널 (MIDI·잉크)
@@ -72,8 +103,14 @@ export class RTC {
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       emit('peer-state', { id, state: s });
-      if (s === 'connected') for (const rec of p.senders.values()) this.tune(rec.s, rec.kind);
-      if (s === 'failed') { try { pc.restartIce(); } catch {} }
+      clearTimeout(p.dcTimer);
+      if (s === 'connected') { p.fails = 0; for (const rec of p.senders.values()) this.tune(rec.s, rec.kind); }
+      // 잠깐 끊김(와이파이 흔들림): 3초 기다렸다가 경로 재탐색
+      if (s === 'disconnected') p.dcTimer = setTimeout(() => { if (pc.connectionState === 'disconnected') this.kick(p); }, 3000);
+      if (s === 'failed') {
+        this.kick(p);
+        if (++p.fails === 2) toast('상대와 직접 연결이 안 돼요. 와이파이를 바꾸거나 휴대폰 핫스팟으로 접속해 보세요 (회사·학교 망은 막혀 있을 수 있어요).', { kind: 'warn', timeout: 12000 });
+      }
     };
 
     for (const [kind, st] of Object.entries(this.local)) {
@@ -83,9 +120,12 @@ export class RTC {
     return p;
   }
 
+  kick(p) { try { p.pc.restartIce(); } catch {} }
+
   removePeer(id) {
     const p = this.peers.get(id);
     if (!p) return;
+    clearTimeout(p.dcTimer); clearTimeout(p.graceTimer);
     try { p.pc.close(); } catch {}
     this.peers.delete(id);
     this.prevStats.delete(id);
@@ -210,7 +250,7 @@ export class RTC {
     const p = this.peers.get(id);
     if (!p) return;
     const s = JSON.stringify(d);
-    const ch = fast && app.settings.jamLowLatency && p.fast?.readyState === 'open' ? p.fast : p.dc;
+    const ch = fast && lowLatAudio() && p.fast?.readyState === 'open' ? p.fast : p.dc;
     if (ch?.readyState === 'open') { try { ch.send(s); return; } catch {} }
     this.net.eph(d, id);
   }
