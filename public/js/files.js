@@ -82,7 +82,7 @@ export function initFiles(pane) {
         h('div', { class: 'file-meta' }, h('div', { class: 'file-name', title: f.name }, f.name),
           h('div', { class: 'muted small' }, `${fmtBytes(f.size)} · ${f.byName} · ${fmtWhen(f.ts)}`)),
         h('div', { class: 'file-actions' },
-          c === 'audio' ? h('button', { class: 'btn sm primary', title: '모든 참가자 기기에서 같은 순간에 재생', onclick: () => app.share?.play(f) }, h('span', { html: icon('users', 14) }), '같이 듣기') : null,
+          c === 'audio' ? h('button', { class: 'btn sm primary', title: '모든 참가자 기기에서 같은 순간에 재생', onclick: () => app.share?.play(f) }, h('span', { html: icon('listen', 14) }), '같이 듣기') : null,
           c === 'audio' ? h('button', { class: 'icon-btn', title: '나만 미리듣기', html: icon('play', 18), onclick: () => togglePreview(row, f) }) : null,
           /\.(png|jpe?g|gif|webp)$/i.test(f.name) || f.preview ? h('button', { class: 'btn sm', title: '모두에게 띄워 보여주기', onclick: () => app.share?.view({ url: f.preview || f.url, name: f.name, by: app.me.name }, { broadcast: true }) }, h('span', { html: icon('expand', 14) }), '보여주기') : null,
           c === 'doc' && /\.(pdf|png|jpe?g|gif|webp)$/i.test(f.name) ? h('button', { class: 'icon-btn', title: '악보로 열기', html: icon('score', 18), onclick: () => emit('open-score', f) }) : null,

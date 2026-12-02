@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>RawfiRoom</title>
   <meta name="description" content="RawfiRoom — 온라인 작곡·기타 레슨과 합주: 고음질 저지연 오디오, 실시간 건반·악보 필기·가사 공동 편집">
-  <meta name="theme-color" content="#0d0d10">
+  <meta name="theme-color" content="#0B0B0D">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,6 +14,9 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -89,24 +92,32 @@
 
   <!-- 룸 -->
   <div id="room" class="room" hidden>
+    <!-- 왼쪽 아이콘 레일: 탭 (숫자 1~8 단축키) -->
+    <nav class="rail" id="tabs" role="tablist" aria-label="섹션">
+      <a class="rail-logo" href="/" title="RawfiRoom" aria-label="RawfiRoom"><img src="/icon.svg" alt="" width="40" height="40"></a>
+    </nav>
+
     <header class="topbar">
       <div class="tb-left">
-        <img src="/icon.svg" alt="" width="26" height="26">
-        <span class="brand-name">RawfiRoom</span>
+        <div class="sess">
+          <div class="sess-top"><strong id="sessName">RawfiRoom</strong><span class="week-chip" id="weekChip" hidden></span></div>
+          <span class="sess-sub" id="sessSub"></span>
+        </div>
         <button class="mode-badge" id="modeBadge" title="모드 바꾸기"></button>
+        <span class="lesson-timer" id="lessonTimer" title="수업 진행 시간" hidden><i></i><span>00:00</span></span>
+        <span class="net-chip" id="connDot" title="연결 상태">연결 중</span>
         <span class="rec-badge" id="recBadge" hidden>● REC</span>
-        <span class="conn-dot" id="connDot"></span>
       </div>
       <div class="people" id="people"></div>
       <div class="tb-right">
         <button class="btn sm metro-top" id="btnMetro"></button>
-        <button class="btn sm" id="btnShare"></button>
-        <button class="btn sm" id="btnArchive"></button>
+        <button class="btn sm icon-only" id="btnShare"></button>
         <button class="btn sm rec-btn" id="btnRec"></button>
-        <button class="btn sm teacher-only lesson-only" id="btnTeacherTools"></button>
+        <button class="btn sm icon-only" id="btnArchive"></button>
+        <button class="btn sm icon-only teacher-only lesson-only" id="btnTeacherTools"></button>
         <button class="btn sm student-only" id="btnHand"></button>
-        <button class="btn sm" id="btnInvite"></button>
-        <button class="btn sm danger-ghost" id="btnLeave">나가기</button>
+        <button class="btn sm icon-only" id="btnInvite"></button>
+        <button class="btn sm primary end-btn" id="btnLeave">수업 마치기</button>
       </div>
     </header>
 
@@ -129,7 +140,6 @@
       </section>
       <div class="gutter" id="gutter" title="드래그해서 크기 조절 (더블클릭: 기본값)"></div>
       <section class="panel">
-        <nav class="tabs" id="tabs" role="tablist"></nav>
         <div class="tab-body" id="tabBody"></div>
       </section>
     </main>

@@ -10,12 +10,14 @@ export function initMetro() {
   const paint = () => {
     const j = M.state();
     btn.classList.toggle('running', j.running);
-    btn.replaceChildren(h('span', { html: icon('metronome', 16) }), h('span', { class: 'metro-bpm' }, j.running ? `${j.bpm}` : ''), h('span', { class: 'hide-narrow' }, j.running ? '' : '메트로놈'));
+    btn.replaceChildren(h('span', { html: icon('metronome', 16) }), h('span', { class: 'metro-bpm' }, `${j.bpm}`),
+      h('span', { class: 'metro-dots', 'aria-hidden': 'true' }, ...Array.from({ length: Math.min(j.beats, 7) }, (_, i) => h('i', { 'data-i': i }))));
     btn.title = j.running ? `메트로놈 ${j.bpm} BPM · ${j.beats}/4 (모두에게 울리는 중)` : '메트로놈 (켜면 모두에게 함께 울려요)';
   };
   on('beat', ({ idx }) => {
     btn.classList.remove('tick', 'accent'); void btn.offsetWidth;
     btn.classList.add('tick'); if (idx === 0) btn.classList.add('accent');
+    for (const d of btn.querySelectorAll('.metro-dots i')) d.classList.toggle('on', +d.dataset.i === idx);
   });
 
   let prevRunning = !!jam.get('running');

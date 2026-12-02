@@ -25,14 +25,14 @@ import { initLessonLog } from './lessonlog.js';
 import { initCourse } from './course.js';
 
 const TABS = [
-  { id: 'score', label: '악보', icon: 'score' },
-  { id: 'notes', label: '가사노트', icon: 'note' },
-  { id: 'inst', label: '악기·MIDI', icon: 'keys' },
-  { id: 'jam', label: '합주', icon: 'metronome' },
-  { id: 'files', label: '자료함', icon: 'folder' },
-  { id: 'sched', label: '일정', icon: 'calendar' },
-  { id: 'settings', label: '설정', icon: 'gear' },
-  { id: 'keys', label: '단축키', icon: 'bolt' },
+  { id: 'score', label: '악보', short: '악보', icon: 'score' },
+  { id: 'notes', label: '가사노트', short: '가사', icon: 'note' },
+  { id: 'inst', label: '악기·MIDI', short: '악기', icon: 'keys' },
+  { id: 'jam', label: '합주', short: '합주', icon: 'metronome' },
+  { id: 'files', label: '자료함', short: '자료', icon: 'folder' },
+  { id: 'sched', label: '일정', short: '일정', icon: 'calendar' },
+  { id: 'settings', label: '설정', short: '설정', icon: 'gear' },
+  { id: 'keys', label: '단축키', short: '단축키', icon: 'bolt' },
 ];
 const MODE_TEXT = {
   teacher: { title: '선생님 모드로 입장', desc: 'Logic Pro 연결, 레슨생 필기·페이지·저장 권한을 내가 이끌어요.' },
@@ -253,10 +253,12 @@ const pane = id => $(`.tab-pane[data-pane="${id}"]`);
 function buildTabs() {
   const nav = $('#tabs'), body = $('#tabBody');
   for (const t of TABS) {
-    nav.append(h('button', { class: 'tab', role: 'tab', 'data-tab': t.id, onclick: () => showTab(t.id) },
-      h('span', { html: icon(t.icon, 18) }), h('span', { class: 'tab-label' }, t.label), h('i', { class: 'dot' })));
+    nav.append(h('button', { class: 'tab', role: 'tab', 'data-tab': t.id, 'aria-label': t.label, onclick: () => showTab(t.id) },
+      h('span', { html: icon(t.icon, 22) }), h('span', { class: 'tab-label' }, t.short || t.label), h('i', { class: 'dot' })));
     body.append(h('div', { class: 'tab-pane', 'data-pane': t.id, role: 'tabpanel' }));
   }
+  nav.append(h('span', { class: 'rail-spacer' }),
+    h('button', { class: 'rail-cmd', title: '빠른 이동 (⌘K)', 'aria-label': '빠른 이동', onclick: () => app.palette?.() }, '⌘K'));
   on('tab-dot', id => { if (app.settings.tab !== id) $(`.tab[data-tab="${id}"]`)?.classList.add('has-dot'); });
 }
 function showTab(id) {
@@ -268,11 +270,25 @@ function showTab(id) {
 app.showTab = showTab;
 window.__rawfi = app; // 디버깅용
 
-function setConn(ok) {
+// 연결 상태 칩: 서버 연결 + 상대와의 직접 연결 지연(ms) / 비상 연결
+let serverOk = false, lastRtt = null;
+function setConn(ok) { serverOk = ok; paintNet(); }
+function paintNet() {
   const d = $('#connDot');
-  d.classList.toggle('ok', ok); d.classList.toggle('down', !ok);
-  d.title = ok ? '서버 연결됨' : '재연결 중…';
+  const relay = app.relay?.active();
+  const peers = app.peers?.size;
+  let cls = 'ok', txt = '연결됨';
+  if (!serverOk) { cls = 'down'; txt = '다시 연결 중…'; }
+  else if (relay) { cls = 'warn'; txt = '비상 연결 · 음질 낮음'; }
+  else if (peers && lastRtt != null) { txt = `직접 연결 · ${Math.round(lastRtt / 2)}ms`; cls = lastRtt / 2 > 45 ? 'warn' : 'ok'; }
+  else if (peers) { cls = 'wait'; txt = '상대와 연결 중'; }
+  else { cls = 'idle'; txt = '대기 중'; }
+  d.className = 'net-chip ' + cls;
+  d.textContent = txt;
+  d.title = relay ? '직접 연결이 막혀 서버를 거치는 중' : '내 기기 → 상대까지 오디오 편도 지연(대략)';
 }
+on('stats', s => { if (s.rtt != null) lastRtt = s.rtt; paintNet(); });
+setInterval(() => { if (app.net) paintNet(); }, 3000);
 
 // ── 모드 적용 ────────────────────────────────
 let appliedMode = null;
@@ -335,6 +351,37 @@ function initTopbar() {
   };
   on('peers', render); on('role', render); render();
   $('#modeBadge').onclick = e => modeMenu(e.currentTarget);
+  $('#connDot').onclick = () => { if (app.relay?.active()) showNetHelp({ udpBlocked: app.netCheck?.udpBlocked !== false, turn: app.cfg?.turn }); };
+
+  // 세션 정보: 누구와 · 몇 주차 · 날짜 / 수업 진행 시간
+  const paintSess = () => {
+    const peers = [...app.peers.values()];
+    const other = isTeacher() ? peers.find(p => p.role !== 'teacher') : peers.find(p => p.role === 'teacher') || peers[0];
+    const ci = app.course?.info() || {};
+    let name;
+    if (app.mode === 'lesson') name = isTeacher() ? (other?.name || ci.student || '레슨생 기다리는 중') : (other?.name ? `${other.name} 선생님` : '선생님 기다리는 중');
+    else name = app.mode === 'jam' ? `합주 · ${peers.length + 1}명` : `미팅 · ${peers.length + 1}명`;
+    $('#sessName').textContent = name;
+    const wk = $('#weekChip');
+    wk.hidden = !(app.mode === 'lesson' && ci.week);
+    wk.textContent = ci.week ? `${ci.week}주차 / 4` : '';
+    wk.title = isTeacher() ? '눌러서 주차 바꾸기' : '이번 수업 주차';
+    wk.onclick = isTeacher() ? () => app.course?.pick() : null;
+    const d = new Date();
+    $('#sessSub').textContent = `${d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' })} · ${app.roomId}`;
+  };
+  on('peers', paintSess); on('mode', paintSess); on('role', paintSess);
+  app.doc.getMap('course').observe(paintSess);
+  paintSess();
+  let started = null;
+  const timer = $('#lessonTimer');
+  setInterval(() => {
+    if (!started && app.peers.size) started = Date.now();
+    timer.hidden = !started;
+    if (!started) return;
+    const s = Math.floor((Date.now() - started) / 1000), hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s % 60;
+    timer.lastChild.textContent = `${hh ? hh + ':' : ''}${String(mm).padStart(hh ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`;
+  }, 1000);
 
   const tools = $('#btnTeacherTools');
   tools.replaceChildren(h('span', { html: icon('crown', 16) }), h('span', { class: 'hide-narrow' }, '선생님 도구'));
