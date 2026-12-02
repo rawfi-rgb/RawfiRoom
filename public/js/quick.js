@@ -23,6 +23,7 @@ export function initQuick(tabs) {
     ...(app.me?.role === 'teacher' ? [{ label: '레슨 비서에 보내기 (나만)', icon: 'share', run: () => app.archive?.assistantDialog() }] : []),
     { label: '수업 마치기 (저장 후 나가기)', icon: 'leave', run: () => app.archive?.endFlow() },
     { label: '초대 링크', icon: 'link', run: () => $('#btnInvite').click() },
+    { label: '둘러보기 다시 보기', icon: 'bolt', run: () => app.startTour?.() },
     { label: '모드 바꾸기 (레슨·합주·미팅)', icon: 'users', run: () => $('#modeBadge').click() },
   ];
   function toggleMetro() {

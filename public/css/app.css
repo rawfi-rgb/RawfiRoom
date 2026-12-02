@@ -771,3 +771,38 @@ body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-v
 .room-name b { font-family: var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .room-link b.mono, .mono { font-family: var(--num); }
 .my-rooms { margin: 4px 0 10px; }
+
+/* ── 편의 기능 ── */
+/* 지난 수업 이어서 하기 */
+.resume-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 16px; text-decoration: none; color: var(--text);
+  background: var(--accent-soft); border: 1px solid rgba(255,59,78,.55); }
+.resume-card:hover { background: rgba(255,59,78,.22); }
+.resume-ico { width: 44px; height: 44px; border-radius: 12px; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; }
+.resume-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.resume-txt b { font-size: 16px; }
+.resume-txt .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.resume-go { color: #FF8A95; display: inline-flex; }
+.live-tag { font-size: 11px; font-weight: 700; color: #6FE0AE; white-space: nowrap; }
+.next-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: #FF8A95; white-space: nowrap; }
+/* 입장 전 장치 테스트 */
+.pj-card { grid-template-areas: "video form" "side form"; grid-template-rows: auto auto; align-items: start; }
+.pj-card > .pj-video { grid-area: video; }
+.pj-card > .pj-side { grid-area: side; display: flex; flex-direction: column; gap: 8px; }
+.pj-card > .pj-form { grid-area: form; }
+@media (max-width: 760px) { .pj-card { grid-template-areas: "video" "side" "form"; } }
+.pj-devtest { display: flex; align-items: center; gap: 10px; }
+.pj-meter-lbl { font-size: 13px; color: var(--muted); font-weight: 600; }
+.pj-meter { flex: 1; height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+.pj-meter i { display: block; height: 100%; width: 0; background: #3ECF8E; border-radius: 4px; transition: width .06s linear; }
+.pj-meter i.hot { background: var(--accent); }
+.pj-out { font-size: 13px; color: var(--muted); min-height: 18px; }
+.pj-out.ok { color: #6FE0AE; }
+.pj-out.warn { color: #FFD27A; }
+.pj-keys kbd { font-size: 11px; padding: 1px 5px; }
+@media (pointer: coarse) { .pj-keys { display: none; } }
+/* 둘러보기 */
+.tour-ring { position: fixed; z-index: 2500; border-radius: 14px; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(0,0,0,.55); pointer-events: none; transition: all .25s ease; }
+.tour-tip { position: fixed; z-index: 2501; padding: 14px 16px; border-radius: 14px; background: #18181B; border: 1px solid rgba(255,59,78,.55); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+.tour-tip p { margin: 6px 0 12px; font-size: 14px; line-height: 1.5; }
+.tour-step { font: 600 12px var(--num); color: #FF8A95; }
+.tour-actions { display: flex; justify-content: flex-end; gap: 8px; }

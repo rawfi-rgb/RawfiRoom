@@ -41,6 +41,9 @@ const MODE_TEXT = {
   meeting: { title: '미팅 모드로 입장', desc: '모두 같은 권한으로 화면 공유·가사노트·자료함을 함께 써요. 대화하기 좋게 에코 제거가 켜져요.' },
 };
 
+// 처음 화면 방 목록용 (페이지 시작 전에 준비)
+const roomInfo = new Map();
+const fmtNext = n => new Date(n.start).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const m = location.pathname.match(/^\/r\/([a-z0-9-]+)\/?$/);
 if (m) prejoin(m[1]); else landing();
 
@@ -68,6 +71,13 @@ function landing() {
     if (code) location.href = '/r/' + code; else toast('초대 링크나 코드를 입력하세요');
   };
   renderRoomLists();
+  // 목록 방마다 '다음 수업'·'지금 접속 중'을 받아와서 가까운 수업 순으로 정렬
+  const rooms = [...store.get('lr.myRooms', []), ...store.get('lr.joined', [])].map(r => r.room);
+  Promise.all(rooms.map(id => fetch('/api/rooms/' + id).then(r => r.ok ? r.json() : null).then(j => j && roomInfo.set(id, j)).catch(() => {})))
+    .then(() => renderRoomLists());
+  // 방금 수업에서 나왔다면: 다시 들어가기 (실수로 나간 경우)
+  let left = null; try { left = JSON.parse(sessionStorage.getItem('lr.left') || 'null'); sessionStorage.removeItem('lr.left'); } catch {}
+  if (left && Date.now() - left.ts < 120e3) toast('수업에서 나왔어요', { timeout: 10000, actions: [{ label: '다시 들어가기', fn: () => { location.href = `/r/${left.room}#go`; } }] });
 }
 
 // 처음 화면의 방 목록: 내가 만든 방 / 최근 들어간 방 — 이름 붙이기·목록에서 빼기
@@ -75,14 +85,16 @@ function renderRoomLists() {
   const KL = { lesson: '레슨', jam: '합주', meeting: '미팅' };
   const box = $('#myRooms');
   const section = (key, title, hint) => {
-    const list = store.get(key, []);
+    const soon = r => { const n = roomInfo.get(r.room)?.next; return n ? new Date(n.start).getTime() : Infinity; };
+    const list = store.get(key, []).slice().sort((a, b) => soon(a) - soon(b) || b.ts - a.ts);
     if (!list.length) return [];
     return [h('div', { class: 'rooms-head' }, h('span', {}, title), h('span', { class: 'muted small' }, hint)),
       ...list.map(r => h('div', { class: 'room-row' },
         h('a', { class: 'room-link', href: '/r/' + r.room },
           h('span', { class: 'room-ico', html: icon(r.kind === 'jam' ? 'metronome' : r.kind === 'meeting' ? 'users' : 'cam', 16) }),
           h('span', { class: 'room-name' }, h('b', {}, r.label || r.room), r.label ? h('span', { class: 'muted small mono' }, r.room) : null),
-          h('span', { class: 'mode-tag' }, KL[r.kind || 'lesson']),
+          roomInfo.get(r.room)?.online ? h('span', { class: 'live-tag' }, `● 지금 ${roomInfo.get(r.room).online}명`) : null,
+          roomInfo.get(r.room)?.next ? h('span', { class: 'next-tag', title: '다음 수업' }, `다음 수업 ${fmtNext(roomInfo.get(r.room).next)}`) : h('span', { class: 'mode-tag' }, KL[r.kind || 'lesson']),
           h('span', { class: 'muted small' }, new Date(r.ts).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }))),
         h('button', { class: 'icon-btn sm', title: '이름 바꾸기', 'aria-label': '이름 바꾸기', html: icon('edit', 16), onclick: async () => {
           const v = await promptDialog({ title: '방 이름 (나만 보여요)', value: r.label || '', placeholder: '예: 김민수 기타 레슨' });
@@ -95,7 +107,13 @@ function renderRoomLists() {
           toast(`'${r.label || r.room}'을(를) 목록에서 뺐어요 (방과 기록은 그대로)`, { actions: [{ label: '되돌리기', fn: () => { const a = store.get(key, []); a.splice(idx, 0, removed); store.set(key, a); renderRoomLists(); } }] });
         } })))];
   };
-  box.replaceChildren(...section('lr.myRooms', '내가 만든 방', '매번 같은 링크로 다시 쓰기'), ...section('lr.joined', '최근 들어간 방', '받은 초대 링크'));
+  // 지난 수업 이어서 하기 (이름·모드 기억 → 한 번에 입장)
+  const last = store.get('lr.last', null);
+  const resume = last && Date.now() - last.ts < 45 * 864e5 ? h('a', { class: 'resume-card', href: `/r/${last.room}#go` },
+    h('span', { class: 'resume-ico', html: icon('cam', 22) }),
+    h('span', { class: 'resume-txt' }, h('b', {}, '지난 수업 이어서 하기'), h('span', { class: 'muted small' }, `${last.label || last.room} · ${MODE_LABEL[last.mode] || ''} · ${store.get('lr.name', '')}`)),
+    h('span', { class: 'resume-go', html: icon('chevR', 20) })) : null;
+  box.replaceChildren(...[resume].filter(Boolean), ...section('lr.myRooms', '내가 만든 방', '매번 같은 링크로 다시 쓰기'), ...section('lr.joined', '최근 들어간 방', '받은 초대 링크'));
   // 다시 온 사람에겐 자주 쓰는 방이 먼저 보이게: 목록이 있으면 모드 카드 위로
   const cards = $('.mode-cards');
   if (box.children.length && cards && box.nextElementSibling !== cards) cards.before(box);
@@ -106,7 +124,9 @@ async function prejoin(roomId) {
   app.roomId = roomId;
   // 선생님의 다른 기기용 링크 (#t=키)
   const hk = new URLSearchParams(location.hash.slice(1)).get('t');
-  if (hk) { store.set('lr.host.' + roomId, hk); history.replaceState(null, '', location.pathname); }
+  const go = location.hash === '#go'; // '이어서 하기' / '다시 들어가기': 기억한 이름·모드로 바로 입장
+  if (hk) store.set('lr.host.' + roomId, hk);
+  if (hk || go) history.replaceState(null, '', location.pathname);
   const hostKey = store.get('lr.host.' + roomId, null);
   let info = { mode: 'lesson', online: 0 };
   try { info = await fetch('/api/rooms/' + roomId).then(r => r.json()); } catch {}
@@ -129,7 +149,12 @@ async function prejoin(roomId) {
   const myEntry = store.get('lr.myRooms', []).find(x => x.room === roomId);
   if (hostKey) {
     $('#pjCopy').hidden = false;
-    $('#pjCopy').onclick = async () => toast((await copyText(`${location.origin}/r/${roomId}`)) ? '초대 링크를 복사했어요 — 카톡·문자로 보내세요' : '복사 실패');
+    $('#pjCopy').textContent = navigator.share && matchMedia('(pointer: coarse)').matches ? '초대 링크 보내기' : '초대 링크 복사';
+    $('#pjCopy').onclick = async () => {
+      const text = inviteText(roomId, 'lesson', info.next);
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { navigator.share({ title: 'RawfiRoom 초대', text }).catch(() => {}); return; }
+      toast((await copyText(text)) ? '초대 메시지를 복사했어요 — 카톡·문자에 붙여넣으세요' : '복사 실패');
+    };
     $('#pjLabelWrap').hidden = false;
     $('#pjLabel').value = myEntry?.label || '';
   }
@@ -148,6 +173,7 @@ async function prejoin(roomId) {
   const phones = $('#pjPhones');
   phones.checked = app.settings.headphones !== false;
   phones.onchange = () => {
+    store.set('lr.phonesTouched', true);
     setSetting('headphones', phones.checked);
     // 헤드폰 없이 스피커로 들으면 상대 소리가 내 마이크로 되돌아가므로 에코 제거를 켬
     if (mode !== 'jam') { setSetting('instrumentMode', phones.checked); openMic(); }
@@ -163,6 +189,65 @@ async function prejoin(roomId) {
     video.srcObject = media.cam && media.camOn ? new MediaStream([media.cam]) : null;
     $('#pjVideoWrap').classList.toggle('novideo', !(media.cam && media.camOn));
   };
+  // 장치 테스트: 마이크 소리 막대 · 스피커 테스트음 · 헤드폰 확인
+  let tctx = null, meterSrc = null, an = null, raf = 0;
+  const meter = $('#pjMeter i');
+  const ensureCtx = () => { if (!tctx) { try { tctx = new AudioContext(); } catch {} } if (tctx?.state === 'suspended') tctx.resume(); return tctx; };
+  addEventListener('pointerdown', ensureCtx, { once: true, capture: true });
+  const wireMeter = () => {
+    if (!ensureCtx() || !media.mic) return;
+    try { meterSrc?.disconnect(); } catch {}
+    meterSrc = tctx.createMediaStreamSource(new MediaStream([media.mic]));
+    an = tctx.createAnalyser(); an.fftSize = 1024; meterSrc.connect(an);
+    const buf = new Float32Array(an.fftSize);
+    cancelAnimationFrame(raf);
+    const tick = () => {
+      if ($('#prejoin').hidden) { try { meterSrc.disconnect(); tctx.close(); } catch {} return; }
+      an.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
+      meter.style.width = Math.min(100, Math.round(Math.sqrt(p) * 130)) + '%';
+      meter.classList.toggle('hot', p > 0.9);
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+  };
+  on('local-media', () => { if (!$('#prejoin').hidden) wireMeter(); });
+  $('#pjSpk').onclick = async () => {
+    const c = ensureCtx(); if (!c) return;
+    if (app.settings.outId && c.setSinkId) await c.setSinkId(app.settings.outId).catch(() => {});
+    const t = c.currentTime;
+    for (const [f, d] of [[523.25, 0], [659.25, 0.18], [783.99, 0.36]]) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(0.25, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.5);
+      o.connect(g); g.connect(c.destination); o.start(t + d); o.stop(t + d + 0.55);
+    }
+    toast('도·미·솔 소리가 들리면 정상이에요');
+  };
+  async function checkOutput() {
+    try {
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+      const cur = outs.find(d => d.deviceId === (app.settings.outId || 'default')) || outs[0];
+      const label = cur?.label || '';
+      const out = $('#pjOut');
+      if (!label) { out.textContent = ''; return; }
+      const bt = /airpods|bluetooth|buds|beats|bose|wh-1000|galaxy|jbl/i.test(label);
+      const phonesNow = bt || /headphone|헤드폰|이어폰|earpods|external|외장|usb|interface|focusrite|scarlett|apollo|audient|motu|steinberg|ur\d/i.test(label);
+      out.className = 'pj-out ' + (bt ? 'warn' : phonesNow ? 'ok' : 'idle');
+      out.textContent = bt ? `🎧 ${label} — 블루투스는 0.2초쯤 늦게 들려요. 합주·연주엔 유선을 권장해요` : phonesNow ? `🎧 ${label}` : `🔈 ${label} — 스피커로 듣는 중이면 헤드폰을 권장해요`;
+      if (phonesNow && !store.get('lr.phonesTouched', false)) { phones.checked = true; setSetting('headphones', true); }
+    } catch {}
+  }
+  navigator.mediaDevices?.addEventListener?.('devicechange', checkOutput);
+  // 입장 화면 단축키: 1~4 모드, Enter 입장
+  const pjKeys = e => {
+    if ($('#prejoin').hidden || $('#dlg').open || e.metaKey || e.ctrlKey || e.altKey) return;
+    const inField = e.target.closest?.('input, textarea, select');
+    if (!inField && /^[1-4]$/.test(e.key)) {
+      const opts = [...seg.children].filter(b => !b.hidden);
+      opts[+e.key - 1]?.click();
+    } else if (!inField && e.key === 'Enter') { e.preventDefault(); $('#pjForm').requestSubmit(); }
+  };
+  addEventListener('keydown', pjKeys);
+
   pjMic.onclick = () => { setMicOn(!media.micOn); paint(); };
   pjCam.onclick = async () => { await setCamOn(!media.camOn); paint(); };
   on('local-media', paint);
@@ -171,6 +256,8 @@ async function prejoin(roomId) {
   else {
     $('#pjMsg').textContent = '카메라·마이크 권한을 허용해 주세요. 헤드폰 사용을 권장해요.';
     await Promise.all([openCam(), openMic()]);
+    wireMeter(); checkOutput();
+    if (go && nameIn.value.trim()) { $('#pjMsg').textContent = '지난번 설정으로 바로 들어가는 중…'; setTimeout(() => $('#pjForm').requestSubmit(), 300); }
     $('#pjMsg').textContent = blocked.camera || blocked.microphone
       ? `${[blocked.camera && '카메라', blocked.microphone && '마이크'].filter(Boolean).join('·')} 권한이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 사이트 설정에서 '허용'으로 바꾼 뒤 새로고침하세요.`
       : media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
@@ -192,7 +279,15 @@ async function prejoin(roomId) {
     const name = nameIn.value.trim();
     if (!name) { nameIn.focus(); return toast('이름을 입력하세요'); }
     removeEventListener('keydown', escBack);
+    removeEventListener('keydown', pjKeys);
     try { sessionStorage.removeItem('lr.fresh'); } catch {}
+    // 상대가 들어올 때 다른 화면을 보고 있어도 알림 (입장 버튼을 누른 순간에만 권한 요청 가능)
+    try { if (window.Notification?.permission === 'default') Notification.requestPermission(); } catch {}
+    const myLabel = hostKey ? ($('#pjLabel').value.trim() || myEntry?.label || '') : (store.get('lr.joined', []).find(x => x.room === roomId)?.label || '');
+    store.set('lr.last', { room: roomId, mode, label: myLabel, ts: Date.now() });
+    // 이 방에서 쓰던 화면(탭·영상 크기·건반 접힘)을 그대로
+    const v = store.get('lr.view.' + roomId, null);
+    if (v) for (const k of ['tab', 'focus', 'dockOpen']) if (v[k] !== undefined) setSetting(k, v[k]);
     // 방 이름 저장 / 들어간 방 기록
     if (hostKey) {
       const label = $('#pjLabel').value.trim();
@@ -302,6 +397,9 @@ async function join(roomId, name, hostKey, wantMode) {
   initRelay(app.cfg);
   initGutter();
   keepAwake();
+  rememberView(roomId);
+  joinAlerts();
+  setTimeout(() => startTour(), 2500);
   showTab(TABS.some(t => t.id === app.settings.tab) ? app.settings.tab : 'score');
 
   if (app.midi.supported) app.midi.init().then(() => emit('midi-devices'));
@@ -467,6 +565,7 @@ function initTopbar() {
   $('#waitingInvite').onclick = openInvite;
   app.leave = () => {
     leaving = true;
+    try { sessionStorage.setItem('lr.left', JSON.stringify({ room: app.roomId, ts: Date.now() })); } catch {}
     app.net.close();
     for (const t of [media.cam, media.mic, media.daw, ...(media.screen?.getTracks() || [])]) t?.stop();
     location.href = '/';
@@ -539,7 +638,7 @@ function openInvite() {
   const link = roomLink();
   const dlg = $('#dlg');
   const what = { lesson: '레슨', jam: '합주', meeting: '미팅' }[app.mode];
-  const msg = `🎵 RawfiRoom ${what} 초대\n아래 링크를 눌러 입장하세요 (Chrome·Safari, 헤드폰 권장)\n${link}`;
+  const msg = inviteText(app.roomId, app.mode, nextLessonOf());
   dlg.replaceChildren(h('div', { class: 'dlg-body' },
     h('h3', {}, app.mode === 'lesson' ? '레슨생 초대하기' : `${what}에 초대하기`),
     h('p', { class: 'muted small' }, app.mode === 'lesson' ? '이 링크로 들어오면 레슨생 모드로 입장해요. 매주 같은 링크를 다시 쓸 수 있어요.' : `이 링크로 들어오면 ${what} 모드로 함께 입장해요.`),
@@ -552,10 +651,77 @@ function openInvite() {
   dlg.showModal();
 }
 
+// 이 방에서 쓰던 화면을 기억 (탭·영상 크게/탭 크게·건반 접힘·영상 폭)
+function rememberView(roomId) {
+  const key = 'lr.view.' + roomId;
+  on('setting', ({ k, v }) => {
+    if (!['tab', 'focus', 'dockOpen'].includes(k)) return;
+    store.set(key, { ...store.get(key, {}), [k]: v });
+  });
+}
+
+// 상대가 들어오면: 다른 탭·앱을 보고 있어도 알림 + 소리 + 탭 제목 깜빡임
+function joinAlerts() {
+  let flash = null;
+  const stopFlash = () => { clearInterval(flash); flash = null; document.title = `RawfiRoom · ${app.roomId}`; };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) stopFlash(); });
+  app.net.on('peer-join', m => {
+    if (m.rejoin || !document.hidden) return;
+    chime();
+    try { if (window.Notification?.permission === 'granted') new Notification(`${m.name}님이 들어왔어요`, { body: 'RawfiRoom 수업을 시작하세요', icon: '/icon-192.png', tag: 'rawfi-join' }); } catch {}
+    let on_ = false; clearInterval(flash);
+    flash = setInterval(() => { on_ = !on_; document.title = on_ ? `● ${m.name}님 입장` : `RawfiRoom · ${app.roomId}`; }, 1000);
+  });
+}
+
+// 처음 쓰는 사람을 위한 30초 둘러보기 (한 번만, ⌘K에서 다시 보기 가능)
+function startTour(force = false) {
+  if (!force && store.get('lr.tourDone', false)) return;
+  const steps = [
+    ['#tabs', '이 줄에서 악보·가사·악기·합주·자료·일정을 오가요. 숫자 1~8로도 바로 가요.'],
+    ['#btnMetro', '메트로놈을 켜면 모두의 기기에서 같은 순간에 울려요.'],
+    ['#btnShare', '사진·음원·악보를 바로 보내요. 화면에 끌어다 놓거나 붙여넣기(⌘V)도 돼요.'],
+    ['.controls', '마이크·카메라·화면 공유·Logic 공유는 여기서 켜고 꺼요.'],
+    ['#btnArchive', '오늘 수업 기록(가사·필기·자료·녹화)을 내 기기에 저장해요.'],
+    ['#btnLeave', '수업이 끝나면 여기를 눌러요. 기록을 저장할지 물어봐요.'],
+  ].filter(([sel]) => { const el = $(sel); return el && el.offsetParent !== null; });
+  if (!steps.length) return;
+  let i = 0;
+  const ring = h('div', { class: 'tour-ring' }), tip = h('div', { class: 'tour-tip', role: 'dialog', 'aria-label': '둘러보기' });
+  document.body.append(ring, tip);
+  const end = () => { ring.remove(); tip.remove(); store.set('lr.tourDone', true); removeEventListener('resize', show); };
+  function show() {
+    const [sel, text] = steps[i], r = $(sel).getBoundingClientRect();
+    Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+    tip.replaceChildren(h('div', { class: 'tour-step' }, `${i + 1} / ${steps.length}`), h('p', {}, text),
+      h('div', { class: 'tour-actions' },
+        h('button', { class: 'btn sm', onclick: end }, '건너뛰기'),
+        h('button', { class: 'btn sm primary', onclick: () => { i++; i < steps.length ? show() : end(); } }, i < steps.length - 1 ? '다음' : '시작하기')));
+    const tw = Math.min(300, innerWidth - 24), below = r.bottom + 14 + 140 < innerHeight;
+    tip.style.width = tw + 'px';
+    tip.style.left = Math.max(12, Math.min(innerWidth - tw - 12, r.left + r.width / 2 - tw / 2)) + 'px';
+    tip.style.top = (below ? r.bottom + 14 : Math.max(12, r.top - 14 - tip.offsetHeight)) + 'px';
+  }
+  addEventListener('resize', show);
+  show();
+}
+app.startTour = () => startTour(true);
+
+// 초대 메시지 (다음 수업 시간 포함)
+function inviteText(roomId, mode, next) {
+  const what = { lesson: '레슨', jam: '합주', meeting: '미팅' }[mode] || '레슨';
+  const when = next ? `\n다음 수업: ${new Date(next.start).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+  return `🎵 RawfiRoom ${what} 초대${when}\n아래 링크를 눌러 입장하세요 (Chrome·Safari, 헤드폰 권장)\n${location.origin}/r/${roomId}`;
+}
+function nextLessonOf() {
+  return [...(app.doc?.getMap('lessons').values() || [])].filter(l => l.status === 'confirmed' && new Date(l.start) > Date.now() - 3600e3).sort((a, b) => new Date(a.start) - new Date(b.start))[0] || null;
+}
+
 // 영상/탭 경계 드래그로 크기 조절
 function initGutter() {
   const g = $('#gutter'), main = $('.main');
-  const saved = store.get('lr.stageW', null);
+  const SW = 'lr.stageW.' + app.roomId;
+  const saved = store.get(SW, store.get('lr.stageW', null));
   if (saved) main.style.setProperty('--stage-w', saved);
   let drag = false;
   g.addEventListener('pointerdown', e => { drag = true; g.setPointerCapture(e.pointerId); });
@@ -565,6 +731,6 @@ function initGutter() {
     const pct = Math.max(20, Math.min(70, (e.clientX - r.left) / r.width * 100));
     main.style.setProperty('--stage-w', pct + '%');
   });
-  g.addEventListener('pointerup', () => { drag = false; store.set('lr.stageW', main.style.getPropertyValue('--stage-w')); });
-  g.addEventListener('dblclick', () => { main.style.removeProperty('--stage-w'); store.set('lr.stageW', null); });
+  g.addEventListener('pointerup', () => { if (!drag) return; drag = false; store.set(SW, main.style.getPropertyValue('--stage-w')); });
+  g.addEventListener('dblclick', () => { main.style.removeProperty('--stage-w'); store.set(SW, null); });
 }

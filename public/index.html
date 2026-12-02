@@ -70,6 +70,14 @@
           <button type="button" id="pjCam" class="round-btn" aria-label="카메라"></button>
         </div>
       </div>
+      <div class="pj-side">
+        <div class="pj-devtest">
+          <span class="pj-meter-lbl">마이크</span>
+          <span class="pj-meter" id="pjMeter" title="말하거나 악기를 쳐 보세요"><i></i></span>
+          <button type="button" class="btn sm" id="pjSpk">스피커 테스트</button>
+        </div>
+        <div id="pjOut" class="pj-out"></div>
+      </div>
       <form id="pjForm" class="pj-form">
         <div class="pj-top">
           <button type="button" class="pj-back" id="pjBack" title="처음 화면으로 (Esc)"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>처음 화면</button>
@@ -91,6 +99,7 @@
         <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">끄면 스피커용 에코 제거를 켜요 (하울링 방지)</span></span><input type="checkbox" class="switch" id="pjPhones" checked></label>
         <button class="btn primary lg" id="pjEnter">입장하기</button>
         <p id="pjMsg" class="muted small"></p>
+        <p class="muted small pj-keys">단축키: <kbd>1</kbd>~<kbd>4</kbd> 모드 선택 · <kbd>Enter</kbd> 입장 · <kbd>Esc</kbd> 처음 화면</p>
         <div id="pjNet" class="pj-net" hidden></div>
       </form>
     </div>

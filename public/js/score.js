@@ -105,7 +105,12 @@ export function initScore(pane) {
   }
   async function removeCur() {
     const id = ys.get('current'), s = cur();
-    if (!s || !(await confirmDialog(`'${s.name}'과(와) 필기를 악보함에서 지울까요? (자료함의 원본 파일은 남아요)`, { ok: '삭제', danger: true }))) return;
+    if (!s) return;
+    const keepInk = strokes.toArray().filter(k => k.sid === id);
+    setTimeout(() => toast(`'${s.name}'을(를) 악보함에서 지웠어요 (원본 파일은 자료함에 있어요)`, { timeout: 10000, actions: [{ label: '되돌리기', fn: () => {
+      doc.transact(() => { scores.set(id, s); if (keepInk.length) strokes.push(keepInk); ys.set('current', id); ys.set('page', 1); });
+      toast('악보와 필기를 되살렸어요');
+    } }] }));
     doc.transact(() => {
       const arr = strokes.toArray();
       for (let i = arr.length - 1; i >= 0; i--) if (arr[i].sid === id) strokes.delete(i, 1);
@@ -348,9 +353,11 @@ export function initScore(pane) {
   }
   async function clearPage() {
     const all = canLead();
-    if (!(await confirmDialog(all ? '이 페이지의 모든 필기(양쪽 모두)를 지울까요?' : '이 페이지의 내 필기를 지울까요?', { ok: '지우기', danger: true }))) return;
     const sid = ys.get('current'), arr = strokes.toArray();
+    const gone = arr.filter(k => k.sid === sid && k.pg === st.page && (all || k.by === app.me.id));
+    if (!gone.length) return toast('지울 필기가 없어요');
     doc.transact(() => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].sid === sid && arr[i].pg === st.page && (all || arr[i].by === app.me.id)) strokes.delete(i, 1); });
+    toast(`필기 ${gone.length}획을 지웠어요`, { timeout: 10000, actions: [{ label: '되돌리기', fn: () => { strokes.push(gone); toast('필기를 되살렸어요'); } }] });
   }
   // 수업 기록용: 필기가 있는 모든 악보 페이지를 '악보 + 필기' PNG로 (화면과 별개로 그림)
   app.scoreExport = async (W = 1400) => {

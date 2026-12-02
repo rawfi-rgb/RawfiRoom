@@ -88,9 +88,10 @@ export function initFiles(pane) {
           c === 'doc' && /\.(pdf|png|jpe?g|gif|webp)$/i.test(f.name) ? h('button', { class: 'icon-btn', title: '악보로 열기', html: icon('score', 18), onclick: () => emit('open-score', f) }) : null,
           h('a', { class: 'icon-btn', title: '원본 다운로드', href: f.url + '?dl=1', download: f.name, html: icon('download', 18) }),
           canDel ? h('button', { class: 'icon-btn', title: '삭제', html: icon('trash', 18), onclick: async () => {
-            if (!(await confirmDialog(`'${f.name}'을(를) 자료함에서 삭제할까요?`, { ok: '삭제', danger: true }))) return;
             const i = files.toArray().findIndex(x => x.id === f.id);
-            if (i >= 0) files.delete(i, 1);
+            if (i < 0) return;
+            files.delete(i, 1);
+            toast(`'${f.name}'을(를) 자료함에서 뺐어요`, { timeout: 10000, actions: [{ label: '되돌리기', fn: () => { files.insert(Math.min(i, files.length), [f]); toast('다시 넣었어요'); } }] });
           } }) : null));
       return row;
     }));

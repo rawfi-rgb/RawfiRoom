@@ -236,7 +236,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/config') { const ice = await iceServers(); return json(res, { iceServers: ice, turn: ice.length > 1 }); }
     if ((m = p.match(/^\/api\/rooms\/([a-z0-9-]+)$/)) && ROOM_RE.test(m[1])) {
       const r = getRoom(m[1]);
-      return json(res, { mode: r.doc.getMap('room').get('mode') || 'lesson', online: r.clients.size });
+      // 다음 확정 레슨 (처음 화면 방 목록에 '다음 수업' 표시용)
+      let next = null;
+      for (const l of r.doc.getMap('lessons').values()) {
+        if (l?.status !== 'confirmed' || new Date(l.start) < Date.now() - 3600e3) continue;
+        if (!next || new Date(l.start) < new Date(next.start)) next = { start: l.start, title: l.title, dur: l.dur };
+      }
+      return json(res, { mode: r.doc.getMap('room').get('mode') || 'lesson', online: r.clients.size, next });
     }
     if (req.method === 'POST' && p === '/api/upload') return handleUpload(req, res, url);
     if ((m = p.match(/^\/api\/cal\/([a-z0-9-]+)\.ics$/)) && ROOM_RE.test(m[1])) return handleCalFeed(req, res, m[1]);

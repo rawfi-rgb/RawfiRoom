@@ -107,7 +107,7 @@ export function initSchedule(pane) {
       }
       if (l.status === 'proposed' && mine) actions.push(h('span', { class: 'muted small' }, '상대 수락 대기 중'));
       if (l.status === 'confirmed') actions.push(h('button', { class: 'btn sm primary', onclick: e => calMenu(e.currentTarget, l) }, h('span', { html: icon('calendar', 16) }), '캘린더에 저장'));
-      if (mine || canLead()) actions.push(h('button', { class: 'icon-btn sm', title: '삭제', html: icon('trash', 16), onclick: async () => { if (await confirmDialog('이 일정을 삭제할까요?', { ok: '삭제', danger: true })) lessons.delete(l.id); } }));
+      if (mine || canLead()) actions.push(h('button', { class: 'icon-btn sm', title: '삭제', html: icon('trash', 16), onclick: () => { const keep = lessons.get(l.id); lessons.delete(l.id); toast('일정을 지웠어요', { timeout: 10000, actions: [{ label: '되돌리기', fn: () => lessons.set(l.id, keep) }] }); } }));
       return h('div', { class: 'lesson ' + l.status },
         h('div', { class: 'lesson-date' }, h('b', {}, s.getDate()), h('span', {}, `${s.getMonth() + 1}월`)),
         h('div', { class: 'lesson-meta' },

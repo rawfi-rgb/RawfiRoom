@@ -120,8 +120,14 @@ export function initNotes(pane) {
       { label: '글자 작게', icon: 'zoomOut', keepOpen: true, onClick: () => font(-2) },
       { sep: true },
       { label: '노트 삭제', icon: 'trash', danger: true, disabled: !(canLead() || m.get('by') === app.me.name), onClick: async () => {
-        if (!(await confirmDialog(`'${m.get('title')}' 노트를 삭제할까요? 양쪽 모두에서 사라져요.`, { ok: '삭제', danger: true }))) return;
-        notes.delete(curId); curId = null; render();
+        // 바로 지우고 10초 동안 되돌리기
+        const id = curId, keep = { title: m.get('title'), folder: m.get('folder'), text: m.get('text')?.toString() || '', allowSave: m.get('allowSave'), by: m.get('by'), ts: m.get('ts') };
+        notes.delete(id); curId = null; render();
+        toast(`'${keep.title}' 노트를 지웠어요`, { timeout: 10000, actions: [{ label: '되돌리기', fn: () => {
+          const n = new Y.Map();
+          doc.transact(() => { notes.set(id, n); const t = new Y.Text(); n.set('text', t); t.insert(0, keep.text); for (const k of ['title', 'folder', 'allowSave', 'by', 'ts']) n.set(k, keep[k]); });
+          open(id); toast('노트를 되살렸어요');
+        } }] });
       } },
     ], { align: 'right' });
   }
