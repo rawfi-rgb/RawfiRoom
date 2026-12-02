@@ -3,7 +3,7 @@ import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, room
 import { initRecorder } from './recorder.js';
 import { Net } from './net.js';
 import { RTC } from './rtc.js';
-import { media, openCam, openMic, openDaw, setMicOn, setCamOn } from './media.js';
+import { media, openCam, openMic, openDaw, setMicOn, setCamOn, blocked } from './media.js';
 import { Synth } from './synth.js';
 import { MidiIO } from './midi.js';
 import { initClock } from './clock.js';
@@ -125,7 +125,9 @@ async function prejoin(roomId) {
   else {
     $('#pjMsg').textContent = '카메라·마이크 권한을 허용해 주세요. 헤드폰 사용을 권장해요.';
     await Promise.all([openCam(), openMic()]);
-    $('#pjMsg').textContent = media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
+    $('#pjMsg').textContent = blocked.camera || blocked.microphone
+      ? `${[blocked.camera && '카메라', blocked.microphone && '마이크'].filter(Boolean).join('·')} 권한이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 사이트 설정에서 '허용'으로 바꾼 뒤 새로고침하세요.`
+      : media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
   }
   paint();
   $('#pjForm').onsubmit = e => {

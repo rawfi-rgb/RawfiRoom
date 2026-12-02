@@ -17,7 +17,20 @@ function videoConstraints(ignoreId) {
     width: { ideal: S.hd ? 1920 : 1280 }, height: { ideal: S.hd ? 1080 : 720 }, frameRate: { ideal: 30, max: 60 },
   };
 }
-const gum = c => navigator.mediaDevices.getUserMedia(c);
+// 이미 '차단'된 권한은 다시 요청하지 않음 → 브라우저/미리보기 창이 매번 차단 안내를 띄우지 않게
+export async function permState(name) {
+  try { return (await navigator.permissions.query({ name })).state; } catch { return 'prompt'; }
+}
+export const blocked = { camera: false, microphone: false };
+async function gum(c) {
+  const need = [c.video && 'camera', c.audio && 'microphone'].filter(Boolean);
+  for (const n of need) if (await permState(n) === 'denied') {
+    blocked[n] = true;
+    throw new DOMException('권한이 차단되어 있어요', 'NotAllowedError');
+  }
+  return navigator.mediaDevices.getUserMedia(c);
+}
+const denied = e => e?.name === 'NotAllowedError';
 
 export async function listDevices() {
   try {
@@ -36,7 +49,7 @@ export async function openCam() {
   try { t = (await gum({ video: videoConstraints() })).getVideoTracks()[0]; }
   catch (e) {
     old?.stop(); // iPad 등은 같은 카메라를 동시에 못 엶
-    try { t = (await gum({ video: videoConstraints(true) })).getVideoTracks()[0]; }
+    if (!denied(e)) try { t = (await gum({ video: videoConstraints(true) })).getVideoTracks()[0]; }
     catch (e2) { toast('카메라를 열 수 없어요: ' + (e2.message || e2.name), { kind: 'warn' }); }
   }
   if (t) t.enabled = media.camOn;
@@ -58,7 +71,7 @@ export async function openMic() {
   try { t = (await gum({ audio: audioConstraints(S.micId, S.instrumentMode) })).getAudioTracks()[0]; }
   catch (e) {
     old?.stop();
-    try { t = (await gum({ audio: audioConstraints('', S.instrumentMode) })).getAudioTracks()[0]; }
+    if (!denied(e)) try { t = (await gum({ audio: audioConstraints('', S.instrumentMode) })).getAudioTracks()[0]; }
     catch (e2) { toast('마이크를 열 수 없어요: ' + (e2.message || e2.name), { kind: 'warn' }); }
   }
   if (t) { if (S.instrumentMode) t.contentHint = 'music'; t.enabled = media.micOn; }
