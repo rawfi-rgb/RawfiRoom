@@ -74,6 +74,20 @@ export async function openMic() {
     if (!denied(e)) try { t = (await gum({ audio: audioConstraints('', S.instrumentMode) })).getAudioTracks()[0]; }
     catch (e2) { toast('마이크를 열 수 없어요: ' + (e2.message || e2.name), { kind: 'warn' }); }
   }
+  // 블루투스 이어폰(AirPods 등) 마이크를 쓰면 이어폰이 '통화 모드'(모노·전화 음질)로 바뀌어서
+  // 상대 목소리·같이 듣기 음원까지 모두 음질이 나빠져요 → 다른 마이크(맥북 내장 등)가 있으면 그걸 씀
+  if (t && !S.micId && BT.test(t.label)) {
+    try {
+      const alt = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audioinput' && d.label && !BT.test(d.label) && !['default', 'communications'].includes(d.deviceId) && !/blackhole|loopback|virtual|가상/i.test(d.label));
+      if (alt) {
+        const t2 = (await gum({ audio: audioConstraints(alt.deviceId, S.instrumentMode) })).getAudioTracks()[0];
+        if (t2) {
+          t.stop(); t = t2;
+          if (!btNoticed) { btNoticed = true; toast(`블루투스 이어폰 마이크를 쓰면 이어폰이 통화 음질로 바뀌어서, 마이크는 '${alt.label}'을(를) 쓸게요. 소리는 그대로 이어폰으로 들려요 (설정 탭에서 바꿀 수 있어요).`, { timeout: 10000 }); }
+        }
+      }
+    } catch {}
+  }
   if (t) { if (S.instrumentMode) t.contentHint = 'music'; t.enabled = media.micOn; }
   media.mic = t;
   app.rtc?.setTrack('cam', t, 'audio');
@@ -81,6 +95,8 @@ export async function openMic() {
   emit('local-media'); broadcastState();
   return t;
 }
+export const BT = /airpods|bluetooth|블루투스|buds|beats|bose|wh-1000|wf-1000|hands-?free|핸즈프리|jabra|galaxy/i;
+let btNoticed = false;
 export function closeMic() {
   const old = media.mic; media.mic = null;
   app.rtc?.setTrack('cam', null, 'audio'); old?.stop();
@@ -143,8 +159,9 @@ export function stopScreen() {
   emit('local-media');
 }
 
-export function setMicOn(on) {
+export async function setMicOn(on) {
   media.micOn = on;
+  if (on && !media.mic) { emit('mic-reopen'); if (!blocked.microphone) await openMic(); } // 고음질 듣기 등으로 마이크를 놓았던 경우 다시 열기
   if (media.mic) media.mic.enabled = on;
   emit('local-media'); broadcastState();
 }

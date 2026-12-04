@@ -13,7 +13,7 @@ const DEFAULTS = {
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
   penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, focus: false, tab: 'score', noteFont: 18,
   jamLowLatency: false, metroVol: 0.7, barAdj: 0,
-  view: 'speaker', ratio: 'fill',
+  view: 'logic', ratio: 'fill',
 };
 
 export const app = {

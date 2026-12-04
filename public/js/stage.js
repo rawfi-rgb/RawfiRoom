@@ -70,7 +70,7 @@ export function initStage() {
         paint(); return box;
       })() },
       ...(app.setStageW && !S.focus ? [{ sep: true }, { title: '영상 영역 크기' },
-        ...[[null, '기본'], [58, '넓게'], [80, '가장 넓게']].map(([p, l]) => ({ label: l, checked: (app.stageW() || null) === p, onClick: () => app.setStageW(p) }))] : []),
+        ...[[36, '좁게'], [58, '넓게'], [null, '가장 넓게 (기본)']].map(([p, l]) => ({ label: l, checked: (app.stageW() || 80) === (p || 80), onClick: () => app.setStageW(p) }))] : []),
     ], { align: 'right' });
   }
   app.stage = { cycleView() { const i = VIEWS.findIndex(v => v.id === viewNow()); setView(VIEWS[(i + 1) % VIEWS.length].id); }, viewMenu, setView, setRatio, cycle() { if (!lastItems.length) return; const i = lastItems.findIndex(x => x.key === curMain); pinned = lastItems[(i + 1) % lastItems.length].key; render(); toast(`큰 화면: ${lastItems.find(x => x.key === pinned)?.name}`, { timeout: 1500 }); } };
@@ -162,6 +162,14 @@ export function initStage() {
       mainEl.replaceChildren(...ord.map(i => tileFor(i, false)));
       strip.replaceChildren();
       layoutGrid();
+    } else if (view === 'logic' && !items.some(i => i.screen)) {
+      // Logic 보기인데 아직 공유 화면이 없으면 → 사람들을 나란히 (공유가 시작되면 자동으로 Logic 크게)
+      stageEl.dataset.view = 'side';
+      const ord = [...items].sort((a, b) => (b.key === pinned) - (a.key === pinned));
+      curMain = ord[0]?.key;
+      mainEl.replaceChildren(...ord.map(i => tileFor(i, false)));
+      strip.replaceChildren();
+      layoutGrid();
     } else if (view === 'logic') {
       const screens = items.filter(i => i.screen);
       const big = screens.find(i => i.key === pinned) || screens.find(i => !i.local) || screens[0];
@@ -222,7 +230,7 @@ export function initStage() {
 
   // 컨트롤
   const btnMic = $('#btnMic'), btnCam = $('#btnCam'), btnScreen = $('#btnScreen'), btnReq = $('#btnReqScreen'), btnFocus = $('#btnFocus');
-  btnMic.onclick = () => setMicOn(!media.micOn);
+  btnMic.onclick = () => setMicOn(!(media.micOn && media.mic));
   btnCam.onclick = () => setCamOn(!(media.camOn && media.cam));
   btnScreen.onclick = () => {
     if (!media.screen) return startScreen();

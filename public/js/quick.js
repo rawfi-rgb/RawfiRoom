@@ -19,7 +19,7 @@ export function initQuick(tabs) {
     { label: 'Logic 화면과 같이 보기', icon: 'viewLogic', run: () => app.stage?.setView('logic') },
     { label: '영상 비율 바꾸기 (16:9·4:3·1:1·세로…)', icon: 'ratio', run: () => app.stage?.viewMenu() },
     { label: '영상 / 탭 크게 전환', key: '⇧F', icon: 'shrink', run: () => $('#btnFocus').click() },
-    { label: media.micOn ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!media.micOn) },
+    { label: media.micOn && media.mic ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!(media.micOn && media.mic)) },
     { label: media.camOn && media.cam ? '카메라 끄기' : '카메라 켜기', key: '⇧V', icon: 'cam', run: () => setCamOn(!(media.camOn && media.cam)) },
     { label: '녹화', icon: 'rec', run: () => $('#btnRec').click() },
     { label: '내 목소리가 메아리처럼 되돌아와요 (상대에게 에코 제거 요청)', icon: 'listen', run: () => app.echo?.report() },
@@ -50,7 +50,7 @@ export function initQuick(tabs) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e)) return;
     if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) { const t = tabs[+e.code.slice(5) - 1]; if (t) app.showTab(t.id); return; }
     if (!e.shiftKey) return;
-    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!media.micOn), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro, KeyL: () => app.stage?.cycleView() };
+    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!(media.micOn && media.mic)), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro, KeyL: () => app.stage?.cycleView() };
     if (map[e.code]) { e.preventDefault(); e.stopImmediatePropagation(); map[e.code](); }
   });
 

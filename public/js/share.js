@@ -5,6 +5,7 @@
 import { app, $, h, icon, on, emit, toast, fmtBytes, download } from './util.js';
 import { uploadFile, addFileRecord, saveUrl, initReshare } from './files.js';
 import { clock } from './clock.js';
+import { media, closeMic, setMicOn, BT } from './media.js';
 
 const kindOf = (name, type = '') => {
   if (/^image\//.test(type) || /\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i.test(name)) return 'image';
@@ -164,10 +165,38 @@ export function initShare() {
   seek.addEventListener('change', () => { seeking = false; const p = P(); setState(p.playing, seek.value * (audio.duration || 0)); });
   const timeEl = h('span', { class: 'muted small player-time' }, '0:00');
   const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; } });
+  // ── 고음질로 듣기: 마이크를 잠깐 완전히 놓아 줌 ──
+  // 블루투스 이어폰·iPhone/iPad는 마이크가 켜져 있는 동안 '통화 음질'(모노·좁은 대역)로 재생해서 음원이 나쁘게 들려요.
+  let hq = false;
+  const hqBtn = h('button', { class: 'btn sm hq-btn', onclick: () => setHQ(!hq) });
+  function paintHQ() {
+    hqBtn.classList.toggle('active', hq);
+    hqBtn.textContent = hq ? '고음질 듣는 중' : '고음질';
+    hqBtn.title = hq ? '마이크를 잠깐 놓고 듣는 중 · 말하려면 눌러서(또는 마이크 버튼) 다시 켜기' : '마이크를 잠깐 놓고 고음질로 듣기 (블루투스 이어폰·iPad·iPhone에서 효과가 커요)';
+  }
+  async function setHQ(v) {
+    if (v === hq) return;
+    hq = v;
+    if (hq) { closeMic(); toast('고음질로 듣는 중이에요 — 마이크를 잠깐 놓았어요. 말할 땐 마이크 버튼을 누르세요.', { timeout: 6000 }); }
+    else if (!media.mic) await setMicOn(true);
+    paintHQ();
+  }
+  on('mic-reopen', () => { if (hq) { hq = false; paintHQ(); } });
+  paintHQ();
+  // 음질이 나빠지기 쉬운 환경이면 처음 재생할 때 한 번 권하기
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let hqAsked = null;
+  async function suggestHQ(url) {
+    if (hq || hqAsked === url || !media.mic) return;
+    hqAsked = url;
+    let bt = BT.test(media.mic.label || '');
+    try { const out = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.deviceId === (app.settings.outId || 'default')); bt = bt || (BT.test(out?.label || '') && BT.test(media.mic.label || '')); } catch {}
+    if (ios || bt) toast(ios ? 'iPad·iPhone은 마이크가 켜져 있으면 음원이 통화 음질로 들려요.' : '블루투스 이어폰 마이크가 켜져 있어서 음원이 통화 음질로 들려요.', { timeout: 12000, actions: [{ label: '고음질로 듣기', fn: () => setHQ(true) }] });
+  }
   const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });
   bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seek, timeEl)), playBtn, volIn,
-    h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) saveUrl(p.url, p.name); } }), closeBtn);
-  $('#room').append(bar);
+    h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) saveUrl(p.url, p.name); } }), hqBtn, closeBtn);
+  ($('.panel') || $('#room')).append(bar); // 오른쪽 탭 패널 아래에 붙여서 영상·컨트롤을 가리지 않게
 
   // 음원을 먼저 기기에 통째로 받아 두고 재생 (서버에서 흘려받으며 재생하면 끊김 → 위치 맞춤 → 또 끊김이 반복됨)
   const cache = new Map(); // url → objectURL (최근 3개)
@@ -200,7 +229,8 @@ export function initShare() {
   function sync() {
     const p = P();
     bar.hidden = !p.url;
-    if (!p.url) { audio.pause(); return; }
+    if (!p.url) { audio.pause(); if (hq) setHQ(false); return; }
+    if (p.playing) suggestHQ(p.url);
     nameEl.textContent = p.name || '';
     if (loadedUrl !== p.url) {
       audio.pause();

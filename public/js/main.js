@@ -741,6 +741,7 @@ function initGutter() {
   g.addEventListener('dblclick', () => app.setStageW(null));
   // 보기 메뉴에서: 영상 영역 크기 (null = 기본)
   app.setStageW = pct => {
+    if (pct === 80) pct = null; // 가장 넓게 = 기본값
     if (pct == null) main.style.removeProperty('--stage-w'); else main.style.setProperty('--stage-w', pct + '%');
     store.set(SW, pct == null ? null : pct + '%');
   };
