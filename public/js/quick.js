@@ -1,5 +1,5 @@
 // 빠른 전환: 단축키 + ⌘K 빠른 이동 창
-//   1~7 (또는 ⌥1~7, 글 쓰는 중에도) → 탭 전환 · ⇧S 큰 화면 바꾸기 · ⇧F 영상/탭 크게 · ⇧M 마이크 · ⇧V 카메라 · ⇧K 메트로놈
+//   1~7 (또는 ⌥1~7, 글 쓰는 중에도) → 탭 전환 · ⇧S 큰 화면 바꾸기 · ⇧F 영상/탭 크게 · ⇧L 보기 방식 · ⇧M 마이크 · ⇧V 카메라 · ⇧K 메트로놈
 //   (알파벳 단독 키는 컴퓨터 키보드 건반 연주에 쓰이므로 Shift와 함께)
 //   ⌘K / Ctrl+K → 무엇이든 이름으로 찾아 바로 실행
 import { app, $, $$, h, icon, toast } from './util.js';
@@ -14,10 +14,16 @@ export function initQuick(tabs) {
     { label: 'Logic 실시간 공유', icon: 'wave', run: () => $('#btnDaw').click() },
     { label: media.screen ? '공유 화면 바꾸기' : '내 화면 공유', icon: 'screen', run: startScreen },
     { label: '큰 화면 바꾸기 (사람·공유 화면)', key: '⇧S', icon: 'expand', run: () => app.stage?.cycle() },
+    { label: '보기 방식 바꾸기 (큰 화면·나란히·Logic 같이)', key: '⇧L', icon: 'viewSide', run: () => app.stage?.cycleView() },
+    { label: '나란히 보기 (레슨생과 같이)', icon: 'viewSide', run: () => app.stage?.setView('side') },
+    { label: 'Logic 화면과 같이 보기', icon: 'viewLogic', run: () => app.stage?.setView('logic') },
+    { label: '영상 비율 바꾸기 (16:9·4:3·1:1·세로…)', icon: 'ratio', run: () => app.stage?.viewMenu() },
     { label: '영상 / 탭 크게 전환', key: '⇧F', icon: 'shrink', run: () => $('#btnFocus').click() },
     { label: media.micOn ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!media.micOn) },
     { label: media.camOn && media.cam ? '카메라 끄기' : '카메라 켜기', key: '⇧V', icon: 'cam', run: () => setCamOn(!(media.camOn && media.cam)) },
     { label: '녹화', icon: 'rec', run: () => $('#btnRec').click() },
+    { label: '내 목소리가 메아리처럼 되돌아와요 (상대에게 에코 제거 요청)', icon: 'listen', run: () => app.echo?.report() },
+    { label: '상대가 에코가 들린대요 (내 에코 제거 켜기)', icon: 'mic', run: () => app.echo?.fixMine() },
     { label: '수업 기록 저장', icon: 'download', run: () => app.archive?.saveNow() },
     { label: '백업 기록에서 복원', icon: 'undo', run: () => app.archive?.openBackups() },
     ...(app.me?.role === 'teacher' ? [{ label: '레슨 비서에 보내기 (나만)', icon: 'share', run: () => app.archive?.assistantDialog() }] : []),
@@ -44,7 +50,7 @@ export function initQuick(tabs) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e)) return;
     if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) { const t = tabs[+e.code.slice(5) - 1]; if (t) app.showTab(t.id); return; }
     if (!e.shiftKey) return;
-    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!media.micOn), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro };
+    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!media.micOn), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro, KeyL: () => app.stage?.cycleView() };
     if (map[e.code]) { e.preventDefault(); e.stopImmediatePropagation(); map[e.code](); }
   });
 
@@ -106,6 +112,7 @@ export function initKeysTab(pane, tabs) {
       row(k('⌘K', 'Ctrl+K'), '빠른 이동 — 이름으로 찾아 무엇이든 바로 실행'),
       row(k('⇧S'), '큰 화면 바꾸기 (사람 ↔ 공유 화면)'),
       row(k('⇧F'), '영상 크게 ↔ 탭 크게'),
+      row(k('⇧L'), '보기 방식 바꾸기 (큰 화면 → 나란히 → Logic 화면과 같이) · 비율은 영상 아래 보기 버튼'),
       row(k('Esc'), '창·메뉴 닫기')),
     sec('수업 진행',
       row(k('⇧K'), '공유 메트로놈 시작/정지 (모두에게)'),

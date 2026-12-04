@@ -5,7 +5,7 @@ export const store = {
 };
 
 const DEFAULTS = {
-  audioKbps: 510, instrumentMode: true, hd: true,
+  audioKbps: 510, instrumentMode: false, hd: true, headphones: null,
   camId: '', micId: '', dawId: '', outId: '',
   voiceVol: 1, dawVol: 1,
   inst: 'piano', synthVol: 0.8, reverb: 0.18,
@@ -13,12 +13,21 @@ const DEFAULTS = {
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
   penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, focus: false, tab: 'score', noteFont: 18,
   jamLowLatency: false, metroVol: 0.7, barAdj: 0,
+  view: 'speaker', ratio: 'fill',
 };
 
 export const app = {
   settings: Object.assign({}, DEFAULTS, store.get('lr.settings', {})),
   me: null, peers: new Map(), peerState: new Map(), roomId: null,
 };
+// 에코 수정(2026-12-04): 예전엔 '헤드폰'이 기본값이라 스피커로 들어도 에코 제거가 꺼져 있었어요.
+// 한 번 초기화해서, 헤드폰을 직접 확인하기 전까지는 에코 제거를 켜 둬요.
+if (!store.get('lr.echoFix1', false)) {
+  app.settings.headphones = null; app.settings.instrumentMode = false;
+  store.set('lr.settings', app.settings); store.set('lr.echoFix1', true);
+}
+// 헤드폰을 확인했을 때만 원음(에코 제거 끔)으로 보내요
+export const phonesOn = () => app.settings.headphones === true;
 export function setSetting(k, v) {
   app.settings[k] = v;
   store.set('lr.settings', app.settings);
@@ -118,6 +127,10 @@ const P = {
   rec: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>',
   crown: '<path d="M2 18l2-11 5 5 3-7 3 7 5-5 2 11z"/><path d="M4 21h16"/>',
   handUp: '<path d="M8 12V5a1.5 1.5 0 0 1 3 0v6M11 10V4a1.5 1.5 0 0 1 3 0v6M14 10V5a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-14 0v-2a1.5 1.5 0 0 1 3 0"/>',
+  viewSpeaker: '<rect x="3" y="4" width="18" height="11" rx="1.5"/><path d="M4 19h4M10 19h4M16 19h4"/>',
+  viewSide: '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>',
+  viewLogic: '<rect x="3" y="4" width="13" height="16" rx="1.5"/><rect x="18" y="4" width="3" height="7" rx="1"/><rect x="18" y="13" width="3" height="7" rx="1"/>',
+  ratio: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M7 11V9h3M17 13v2h-3"/>',
   metronome: '<path d="M9 3h6l4 18H5zM12 16l5-9M8 16h8"/>',
   bolt: '<path d="M9 9V6a3 3 0 1 0-3 3h3zm0 0v6m0-6h6m-6 6H6a3 3 0 1 0 3 3v-3zm0 0h6m0-6V6a3 3 0 1 1 3 3h-3zm0 0v6m0 0h3a3 3 0 1 1-3 3v-3z"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',

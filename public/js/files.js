@@ -1,6 +1,72 @@
 // 자료함: Logic 바운스(WAV/AIFF), MIDI, 악보 등 원본 파일을 무손실 그대로 주고받기
 import { app, h, icon, fmtBytes, fmtWhen, uid, toast, isTeacher, confirmDialog, emit, canLead } from './util.js';
 
+// 내가 올린 파일 원본을 기억해 둠 → 서버가 재시작돼 파일이 지워져도 상대가 요청하면 자동으로 다시 올려줌
+export const sentFiles = new Map();
+
+// 방을 나가지 않고 내려받기: 페이지 이동 없이 받아서 저장 (서버에서 지워졌으면 보낸 사람에게 다시 요청)
+const reshareWait = new Map();
+export async function saveUrl(url, name, { retried = false } = {}) {
+  url = url.replace(/\?dl=1$/, '');
+  name = name || decodeURIComponent(url.split('/').pop()).replace(/^[a-f0-9]+__/, '');
+  const t = toast(`'${name}' 받는 중…`, { timeout: 0 });
+  const msg = t.querySelector('.toast-msg');
+  try {
+    const res = await fetch(url);
+    if (res.status === 404) {
+      t.remove();
+      if (retried) return toast(`'${name}'을(를) 받을 수 없어요. 보낸 사람에게 다시 공유해 달라고 해 주세요.`, { kind: 'warn', timeout: 9000 });
+      if (sentFiles.has(url)) return saveBlob(sentFiles.get(url), name);
+      if (!app.peers.size) return toast(`서버가 재시작되어 '${name}'이(가) 지워졌어요. 보낸 사람이 들어오면 다시 받을 수 있어요.`, { kind: 'warn', timeout: 9000 });
+      const w = toast(`서버에서 지워진 파일이라 보낸 사람 기기에서 다시 받아오는 중… '${name}'`, { timeout: 0 });
+      app.net.eph({ t: 'reshare-req', url });
+      const newUrl = await new Promise(res2 => { reshareWait.set(url, res2); setTimeout(() => res2(null), 60000); });
+      reshareWait.delete(url); w.remove();
+      if (!newUrl) return toast(`보낸 사람 기기에 원본이 없어요. '${name}'을(를) 다시 공유해 달라고 해 주세요.`, { kind: 'warn', timeout: 9000 });
+      return saveUrl(newUrl, name, { retried: true });
+    }
+    if (!res.ok) throw new Error(res.status);
+    const total = +res.headers.get('content-length') || 0;
+    const reader = res.body.getReader(), parts = []; let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      parts.push(value); got += value.length;
+      if (total) msg.textContent = `'${name}' 받는 중… ${Math.round(got / total * 100)}%`;
+    }
+    t.remove();
+    saveBlob(new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' }), name);
+  } catch (e) { t.remove(); toast(`받기 실패: ${name} (${e.message || e})`, { kind: 'warn' }); }
+}
+function saveBlob(blob, name) {
+  const u = URL.createObjectURL(blob);
+  const a = h('a', { href: u, download: name, style: 'display:none' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  toast(`받았어요: ${name} (다운로드 폴더)`, { timeout: 3500 });
+}
+export function initReshare() {
+  app.net.on('eph', async m => {
+    const d = m.d || {};
+    if (d.t === 'reshare-req' && sentFiles.has(d.url)) {
+      try {
+        const info = await uploadFile(sentFiles.get(d.url));
+        // 자료함 기록의 주소도 새 주소로
+        const arr = app.doc.getArray('files');
+        app.doc.transact(() => arr.toArray().forEach((f, i) => { if (f.url === d.url) { arr.delete(i, 1); arr.insert(i, [{ ...f, url: info.url }]); } }));
+        app.net.eph({ t: 'reshare', old: d.url, url: info.url }, m.from);
+      } catch {}
+    }
+    if (d.t === 'reshare') reshareWait.get(d.old)?.(d.url);
+  });
+  // 방 안의 모든 '?dl=1' 다운로드 링크를 페이지 이동 없이 받기로
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('a[href*="?dl=1"]');
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    saveUrl(a.getAttribute('href'), a.getAttribute('download') || '');
+  }, true);
+}
+
 export function uploadFile(file, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
@@ -8,7 +74,7 @@ export function uploadFile(file, onProgress) {
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = e => e.lengthComputable && onProgress?.(e.loaded / e.total);
     x.onload = () => {
-      if (x.status === 200) resolve(JSON.parse(x.responseText));
+      if (x.status === 200) { const info = JSON.parse(x.responseText); sentFiles.set(info.url, file); resolve(info); }
       else { try { reject(new Error(JSON.parse(x.responseText).error)); } catch { reject(new Error('업로드 실패')); } }
     };
     x.onerror = () => reject(new Error('네트워크 오류'));

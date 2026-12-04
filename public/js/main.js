@@ -171,13 +171,13 @@ async function prejoin(roomId) {
   paintMode();
 
   const phones = $('#pjPhones');
-  phones.checked = app.settings.headphones !== false;
+  phones.checked = app.settings.headphones === true;
   phones.onchange = () => {
     store.set('lr.phonesTouched', true);
     setSetting('headphones', phones.checked);
     // 헤드폰 없이 스피커로 들으면 상대 소리가 내 마이크로 되돌아가므로 에코 제거를 켬
     if (mode !== 'jam') { setSetting('instrumentMode', phones.checked); openMic(); }
-    $('#pjMsg').textContent = phones.checked ? '헤드폰: 악기 소리를 원음 그대로 보내요.' : '스피커: 하울링이 없도록 에코 제거를 켰어요 (악기 음질은 조금 줄어요).';
+    $('#pjMsg').textContent = phones.checked ? '헤드폰: 악기 소리를 원음 그대로 보내요. (스피커로 들으면 상대에게 자기 목소리가 되돌아가요)' : '스피커: 상대 목소리가 되돌아가지 않게 에코 제거를 켰어요 (악기 음질은 조금 줄어요).';
   };
 
   const nameIn = $('#pjName');
@@ -230,9 +230,14 @@ async function prejoin(roomId) {
       const out = $('#pjOut');
       if (!label) { out.textContent = ''; return; }
       const bt = /airpods|bluetooth|buds|beats|bose|wh-1000|galaxy|jbl/i.test(label);
-      const phonesNow = bt || /headphone|헤드폰|이어폰|earpods|external|외장|usb|interface|focusrite|scarlett|apollo|audient|motu|steinberg|ur\d/i.test(label);
+      // 오디오 인터페이스는 모니터 스피커에 연결된 경우가 많아서 헤드폰으로 치지 않아요 (에코 원인)
+      const phonesNow = bt || /headphone|헤드폰|이어폰|earpods/i.test(label);
+      const iface = !phonesNow && /usb|interface|focusrite|scarlett|apollo|audient|motu|steinberg|ur\d|external|외장/i.test(label);
       out.className = 'pj-out ' + (bt ? 'warn' : phonesNow ? 'ok' : 'idle');
-      out.textContent = bt ? `🎧 ${label} — 블루투스는 0.2초쯤 늦게 들려요. 합주·연주엔 유선을 권장해요` : phonesNow ? `🎧 ${label}` : `🔈 ${label} — 스피커로 듣는 중이면 헤드폰을 권장해요`;
+      out.textContent = bt ? `🎧 ${label} — 블루투스는 0.2초쯤 늦게 들려요. 합주·연주엔 유선을 권장해요`
+        : phonesNow ? `🎧 ${label}`
+        : iface ? `🎛 ${label} — 모니터 스피커로 들으면 에코 제거가 켜져 있어야 해요. 헤드폰으로 들을 때만 '헤드폰' 체크`
+        : `🔈 ${label} — 스피커라서 에코 제거를 켜요. 헤드폰을 쓰면 '헤드폰'을 체크하세요`;
       if (phonesNow && !store.get('lr.phonesTouched', false)) { phones.checked = true; setSetting('headphones', true); }
     } catch {}
   }
@@ -468,7 +473,7 @@ function applyMode(mode) {
     if (!S.instrumentMode) { setSetting('instrumentMode', true); openMic(); }
     $('#dock').classList.remove('closed');
     showTab('jam');
-    toast(S.headphones === false ? '합주 모드는 헤드폰이 꼭 필요해요 — 스피커면 상대에게 소리가 되돌아가요. 헤드폰을 연결하세요.' : '합주 모드: 저지연 오디오·악기 원음·영상 최소화를 켰어요. 헤드폰과 유선 랜을 쓰세요.', { timeout: 7000, kind: S.headphones === false ? 'warn' : '' });
+    toast(S.headphones !== true ? '합주 모드는 헤드폰이 꼭 필요해요 — 스피커면 상대에게 소리가 되돌아가요. 헤드폰을 연결하세요.' : '합주 모드: 저지연 오디오·악기 원음·영상 최소화를 켰어요. 헤드폰과 유선 랜을 쓰세요.', { timeout: 7000, kind: S.headphones !== true ? 'warn' : '' });
   } else if (mode === 'meeting') {
     renego(false);
     if (S.instrumentMode) { setSetting('instrumentMode', false); openMic(); }
@@ -476,7 +481,7 @@ function applyMode(mode) {
     toast('미팅 모드: 모두 같은 권한이에요. 대화용으로 에코 제거를 켰어요 (악기 소리를 보낼 땐 설정에서 원음 모드).', { timeout: 6000 });
   } else {
     renego(false);
-    const raw = S.headphones !== false; // 헤드폰이면 원음, 스피커면 에코 제거
+    const raw = S.headphones === true; // 헤드폰을 확인했을 때만 원음, 아니면 에코 제거
     if (S.instrumentMode !== raw) { setSetting('instrumentMode', raw); openMic(); }
     if (!first) { showTab('score'); toast('레슨 모드로 바뀌었어요'); }
   }
@@ -596,7 +601,8 @@ function keepAwake() {
   const req = async () => { try { if (document.visibilityState === 'visible' && !lock) { lock = await navigator.wakeLock?.request('screen'); lock?.addEventListener('release', () => { lock = null; }); } } catch {} };
   req();
   document.addEventListener('visibilitychange', req);
-  addEventListener('beforeunload', e => { if (!leaving && app.peers.size) { e.preventDefault(); e.returnValue = ''; } });
+  // 캘린더 구독 같은 외부 앱 열기는 페이지를 떠나는 게 아니므로 묻지 않음 (app.noLeaveAsk 잠깐 켬)
+  addEventListener('beforeunload', e => { if (!leaving && !app.noLeaveAsk && app.peers.size) { e.preventDefault(); e.returnValue = ''; } });
 }
 
 function chime() {
@@ -728,9 +734,15 @@ function initGutter() {
   g.addEventListener('pointermove', e => {
     if (!drag) return;
     const r = main.getBoundingClientRect();
-    const pct = Math.max(20, Math.min(70, (e.clientX - r.left) / r.width * 100));
+    const pct = Math.max(20, Math.min(80, (e.clientX - r.left) / r.width * 100));
     main.style.setProperty('--stage-w', pct + '%');
   });
   g.addEventListener('pointerup', () => { if (!drag) return; drag = false; store.set(SW, main.style.getPropertyValue('--stage-w')); });
-  g.addEventListener('dblclick', () => { main.style.removeProperty('--stage-w'); store.set(SW, null); });
+  g.addEventListener('dblclick', () => app.setStageW(null));
+  // 보기 메뉴에서: 영상 영역 크기 (null = 기본)
+  app.setStageW = pct => {
+    if (pct == null) main.style.removeProperty('--stage-w'); else main.style.setProperty('--stage-w', pct + '%');
+    store.set(SW, pct == null ? null : pct + '%');
+  };
+  app.stageW = () => parseFloat(main.style.getPropertyValue('--stage-w')) || null;
 }

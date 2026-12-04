@@ -8,7 +8,9 @@ export function initSettings(pane) {
   const field = (label, el, hint) => h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), el, hint ? h('span', { class: 'muted small' }, hint) : null);
   const toggle = (label, key, hint, after) => h('label', { class: 'switch-row' },
     h('span', {}, h('span', {}, label), hint ? h('span', { class: 'muted small block' }, hint) : null),
-    h('input', { type: 'checkbox', class: 'switch', checked: !!S[key], onchange: e => { setSetting(key, e.target.checked); after?.(e.target.checked); } }));
+    h('input', { type: 'checkbox', class: 'switch', 'data-key': key, checked: !!S[key], onchange: e => { setSetting(key, e.target.checked); after?.(e.target.checked); } }));
+  // 다른 곳(에코 요청·모드 변경)에서 바뀐 설정도 스위치에 반영
+  on('setting', ({ k, v }) => { for (const el of pane.querySelectorAll(`input.switch[data-key="${k}"]`)) el.checked = !!v; });
 
   const micSel = h('select', { class: 'select', onchange: () => { setSetting('micId', micSel.value); openMic(); } });
   const dawSel = h('select', { class: 'select', onchange: () => { setSetting('dawId', dawSel.value); openDaw(dawSel.value); } });
@@ -48,7 +50,10 @@ export function initSettings(pane) {
   pane.append(h('div', { class: 'pane-scroll' },
     sec('오디오 입력', true,
       field('마이크 / 오디오 인터페이스 (목소리·기타)', micSel), micMeter,
-      toggle('악기 원음 모드', 'instrumentMode', '에코 제거·잡음 제거·자동 음량을 꺼서 기타·노래를 원음 그대로 보내요. 반드시 헤드폰을 사용하세요.', () => openMic()),
+      toggle('악기 원음 모드 (헤드폰 전용)', 'instrumentMode', '에코 제거·잡음 제거·자동 음량을 꺼서 기타·노래를 원음 그대로 보내요. 스피커로 들으면 상대에게 자기 목소리가 1초쯤 뒤 되돌아가요 — 반드시 헤드폰을 쓰세요.', on => { setSetting('headphones', on); openMic(); }),
+      h('div', { class: 'row tight wrap' },
+        h('button', { class: 'btn sm', onclick: () => app.echo?.fixMine() }, '상대가 에코가 들린대요 → 내 에코 제거 켜기'),
+        h('button', { class: 'btn sm', onclick: () => app.echo?.report() }, '내 목소리가 되돌아와요 → 상대에게 알리기')),
       field('DAW 입력 (Logic Pro 출력)', dawSel, 'BlackHole 2ch 또는 Loopback을 선택하면 Logic Pro 소리가 처리 없이 스테레오로 전송돼요.'), dawMeter,
       field('전송 음질', kbpsSel, 'Opus 48kHz 스테레오. 510kbps는 원음과 구분이 어려운 수준이에요. 완전 무손실 원본은 자료함으로 주고받으세요.')),
     sec('비디오', false,

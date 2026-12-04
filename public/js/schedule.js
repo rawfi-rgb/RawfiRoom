@@ -27,7 +27,7 @@ export function initSchedule(pane) {
     h('div', { class: 'row between' }, h('h3', { class: 'card-title' }, h('span', { html: icon('calendar', 18) }), '캘린더 자동 연동'), subState),
     h('p', { class: 'muted small' }, '한 번만 구독하면 앞으로 이 방에서 확정되는 레슨이 내 캘린더(맥·아이폰·아이패드)에 자동으로 들어가고, 바뀌거나 취소돼도 따라 바뀌어요. 레슨 30분 전 알림 포함.'),
     h('div', { class: 'row wrap' },
-      h('a', { class: 'btn primary', href: '#', onclick: e => { e.preventDefault(); markSub(); location.href = feedWebcal(); } }, h('span', { html: icon('calendar', 16) }), 'Apple 캘린더에 구독'),
+      h('a', { class: 'btn primary', href: '#', onclick: e => { e.preventDefault(); markSub(); app.noLeaveAsk = true; location.href = feedWebcal(); setTimeout(() => { app.noLeaveAsk = false; }, 1500); } }, h('span', { html: icon('calendar', 16) }), 'Apple 캘린더에 구독'),
       h('button', { class: 'btn', onclick: () => { markSub(); window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feedWebcal())}`, '_blank', 'noopener'); } }, 'Google 캘린더에 구독'),
       h('button', { class: 'btn sm', onclick: async () => toast((await copyText(feedHttps())) ? '구독 주소를 복사했어요 (Outlook 등 → 인터넷 캘린더 추가)' : '복사 실패') }, h('span', { html: icon('copy', 14) }), '주소 복사')),
     h('p', { class: 'muted small' }, 'Apple 캘린더는 구독 창에서 "자동 새로 고침: 15분마다"를 고르면 가장 빨라요. Google 캘린더는 반영까지 몇 시간 걸릴 수 있어요.'));
@@ -85,7 +85,7 @@ export function initSchedule(pane) {
   function calMenu(anchor, l) {
     menu(anchor, [
       { title: '캘린더에 저장' },
-      { label: 'Apple 캘린더 (Mac·iPad·iPhone)', icon: 'calendar', onClick: () => { location.href = icsUrl(l); } },
+      { label: 'Apple 캘린더 (Mac·iPad·iPhone)', icon: 'calendar', onClick: () => { const f = h('iframe', { src: icsUrl(l), style: 'display:none' }); document.body.append(f); setTimeout(() => f.remove(), 30000); } },
       { label: 'Google 캘린더', icon: 'calendar', onClick: () => window.open(gcalUrl(l), '_blank', 'noopener') },
       { label: 'Outlook 등 (.ics 파일)', icon: 'download', onClick: () => { const a = h('a', { href: icsUrl(l), download: `lesson-${l.id}.ics` }); document.body.append(a); a.click(); a.remove(); } },
     ]);

@@ -75,7 +75,7 @@ export function initArchive() {
   function soundSettings() {
     const pct = v => `${Math.round((v ?? 1) * 100)}%`;
     return [`상대 목소리 ${pct(S.voiceVol)}`, `상대 DAW ${pct(S.dawVol)}`, `메트로놈 ${pct(S.metroVol)}`, `내장 악기 ${pct(S.synthVol)} (${S.inst})`,
-      `오디오 품질 ${S.audioKbps}kbps`, S.instrumentMode ? '마이크 원음 모드' : '마이크 에코 제거', S.headphones === false ? '스피커' : '헤드폰'].join(' · ');
+      `오디오 품질 ${S.audioKbps}kbps`, S.instrumentMode ? '마이크 원음 모드' : '마이크 에코 제거', S.headphones === true ? '헤드폰' : '스피커'].join(' · ');
   }
   function summary(doc = app.doc, { at = Date.now(), title = '' } = {}) {
     const lessons = [...doc.getMap('lessons').values()].filter(l => l.status === 'confirmed' && new Date(l.start) > at).sort((a, b) => new Date(a.start) - new Date(b.start));

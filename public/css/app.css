@@ -670,7 +670,7 @@ body[data-role="teacher"] .week-chip { cursor: pointer; }
 .main { padding: 14px; gap: 0; }
 .stage, .panel { background: var(--panel); border-color: var(--line); border-radius: 16px; }
 .stage { padding: 10px; gap: 10px; }
-.tile { background: #0F0F12; border-color: var(--line); border-radius: 12px; }
+.tile-in { background: #0F0F12; border-color: var(--line); border-radius: 12px; }
 .tile video { background: #0F0F12; }
 .stage-main .tile { box-shadow: none; }
 .tile .avatar::before { background: var(--panel3); }
@@ -806,3 +806,45 @@ body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-v
 .tour-tip p { margin: 6px 0 12px; font-size: 14px; line-height: 1.5; }
 .tour-step { font: 600 12px var(--num); color: #FF8A95; }
 .tour-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── 영상 보기 방식 · 비율 ── */
+/* 타일 = 자리(칸), .tile-in = 실제 영상 상자. 비율을 고르면 상자가 칸 안에서 그 비율로 가장 크게. */
+.tile { background: transparent; border: 0; border-radius: 0; overflow: visible; container-type: size; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; min-width: 0; min-height: 0; }
+.tile video { position: absolute; inset: 0; }
+.tile-in { position: relative; width: 100%; height: 100%; background: #0F0F12; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; isolation: isolate; }
+.tile.pinned { outline: 0; }
+.tile.pinned .tile-in { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stage-main .tile.main .tile-in { border-color: rgba(255,59,78,.35); }
+.stage.fixed-ratio .tile:not(.screen):not(.ph) .tile-in { width: min(100cqw, 100cqh * var(--r)); height: min(100cqh, 100cqw / var(--r)); }
+.stage[data-view="speaker"].fixed-ratio .stage-strip .tile .tile-in,
+.room.focus .stage.fixed-ratio .tile .tile-in { width: 100%; height: 100%; }
+.stage[data-ratio="fit"] .tile video { object-fit: contain; }
+.stage[data-ratio="fit"] .tile:not(.screen) .tile-in { background: #000; }
+
+/* 나란히 보기: 모두 같은 크기 */
+.stage[data-view="side"] .stage-main { display: grid; gap: 8px; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows, 1), minmax(0, 1fr)); }
+.stage[data-view="side"] .stage-main .tile { flex: none; width: 100%; height: 100%; }
+
+/* Logic 화면과 같이 보기: 공유 화면 크게 + 얼굴은 옆(넓을 때)·아래(좁을 때) */
+.stage[data-view="logic"] .stage-strip { gap: 8px; }
+.stage[data-view="logic"]:not(.wide) .stage-strip { height: 24%; min-height: 84px; }
+.stage[data-view="logic"]:not(.wide) .stage-strip .tile { height: 100%; width: auto; flex: 1 1 0; min-width: 110px; max-width: 260px; }
+.stage[data-view="logic"].wide { display: grid; grid-template-columns: minmax(0, 1fr) clamp(140px, 22%, 300px); grid-template-rows: minmax(0, 1fr) auto; }
+.stage[data-view="logic"].wide .stage-main { grid-column: 1; grid-row: 1; height: auto; }
+.stage[data-view="logic"].wide .stage-strip { grid-column: 2; grid-row: 1; flex-direction: column; overflow-y: auto; overflow-x: hidden; width: auto; height: auto; }
+.stage[data-view="logic"].wide .stage-strip .tile { width: 100%; height: auto; flex: 1 1 0; min-height: 90px; max-height: 260px; }
+.stage[data-view="logic"].wide .stage-strip:empty { display: none; }
+.stage[data-view="logic"].wide:not(.has-strip) { grid-template-columns: minmax(0, 1fr); }
+.stage[data-view="logic"].wide .controls { grid-column: 1 / -1; grid-row: 2; }
+.tile.ph { cursor: default; }
+.tile.ph .tile-in { display: grid; place-items: center; border-style: dashed; border-color: var(--line2); background: repeating-linear-gradient(135deg, #111114 0 14px, #131317 14px 28px); }
+.ph-body { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 18px; max-width: 360px; }
+.ph-body .ph-ico { color: var(--accent); }
+.ph-body p { margin: 0; }
+.ph-body .row { justify-content: center; flex-wrap: wrap; }
+#btnView { position: relative; }
+
+.ratio-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 8px 8px; }
+.ratio-chips .chip { min-height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel3); color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ratio-chips .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.player.loading .player-time { color: var(--accent); }

@@ -1,14 +1,79 @@
 // 영상 무대: 참가자 카메라·화면공유 타일, 원격 오디오 재생, 하단 컨트롤
 import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead, menu } from './util.js';
-import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState } from './media.js';
+import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState, openMic } from './media.js';
 
 export function initStage() {
   const S = app.settings;
   const mainEl = $('#stageMain'), strip = $('#stageStrip');
   const remote = new Map(), tiles = new Map(), audios = new Map();
-  let pinned = null, preview = null, previewTrack = null, lastItems = [], curMain = null;
+  let pinned = null, preview = null, previewTrack = null, lastItems = [], curMain = null, seenScreens = new Set(), ph = null;
   // 큰 화면에 띄울 대상을 순서대로 바꾸기 (단축키 S)
-  app.stage = { cycle() { if (!lastItems.length) return; const i = lastItems.findIndex(x => x.key === curMain); pinned = lastItems[(i + 1) % lastItems.length].key; render(); toast(`큰 화면: ${lastItems.find(x => x.key === pinned)?.name}`, { timeout: 1500 }); } };
+  const stageEl = $('#stage');
+  const VIEWS = [
+    { id: 'speaker', label: '큰 화면 + 작은 화면', hint: '한 사람 크게', icon: 'viewSpeaker' },
+    { id: 'side', label: '나란히 보기', hint: '레슨생과 같은 크기로', icon: 'viewSide' },
+    { id: 'logic', label: 'Logic 화면과 같이 보기', hint: '공유 화면 크게 + 얼굴', icon: 'viewLogic' },
+  ];
+  const RATIOS = [
+    { id: 'fill', label: '꽉 채우기', hint: '가장자리 잘림' },
+    { id: 'fit', label: '원본 비율', hint: '잘림 없이' },
+    { id: '16:9', label: '16 : 9', hint: '가로 와이드', r: 16 / 9 },
+    { id: '4:3', label: '4 : 3', hint: '가로', r: 4 / 3 },
+    { id: '1:1', label: '1 : 1', hint: '정사각형', r: 1 },
+    { id: '3:4', label: '3 : 4', hint: '세로', r: 3 / 4 },
+    { id: '9:16', label: '9 : 16', hint: '세로 (휴대폰)', r: 9 / 16 },
+  ];
+  const viewNow = () => S.focus ? 'speaker' : (VIEWS.some(v => v.id === S.view) ? S.view : 'speaker');
+  function setView(v, quiet) {
+    setSetting('view', v); render();
+    if (!quiet) toast(`보기: ${VIEWS.find(x => x.id === v).label}`, { timeout: 1500 });
+    if (S.focus && !quiet) $('#btnFocus').click();
+  }
+  function setRatio(r) { setSetting('ratio', r); applyRatio(); }
+  function applyRatio() {
+    const R = RATIOS.find(x => x.id === S.ratio) || RATIOS[0];
+    stageEl.dataset.ratio = R.id;
+    stageEl.classList.toggle('fixed-ratio', !!R.r);
+    stageEl.style.setProperty('--r', R.r || 16 / 9);
+    layoutGrid();
+  }
+  // 나란히 보기: 화면 크기에 맞춰 칸 수를 고르기 (타일이 가장 크게 보이도록)
+  function layoutGrid() {
+    if (stageEl.dataset.view !== 'side') return;
+    const n = mainEl.children.length || 1, W = mainEl.clientWidth, H = mainEl.clientHeight;
+    if (!W || !H) return;
+    const R = RATIOS.find(x => x.id === S.ratio);
+    const r = R?.r || (S.ratio === 'fit' ? 16 / 9 : 4 / 3);
+    let best = 1, bestA = 0;
+    for (let c = 1; c <= n; c++) {
+      const rows = Math.ceil(n / c), cw = (W - (c - 1) * 8) / c, ch = (H - (rows - 1) * 8) / rows;
+      const w = Math.min(cw, ch * r), a = w * (w / r);
+      if (a > bestA + 1) { bestA = a; best = c; }
+    }
+    mainEl.style.setProperty('--cols', best);
+    mainEl.style.setProperty('--rows', Math.ceil(n / best));
+  }
+  new ResizeObserver(() => {
+    stageEl.classList.toggle('wide', stageEl.clientWidth > stageEl.clientHeight * 1.15);
+    layoutGrid();
+  }).observe(stageEl);
+  function viewMenu(anchor = $('#btnView')) {
+    menu(anchor, [
+      { title: '보기 방식 (⇧L)' },
+      ...VIEWS.map(v => ({ label: v.label, hint: v.hint, icon: v.icon, checked: viewNow() === v.id, onClick: () => setView(v.id) })),
+      { sep: true },
+      { title: '영상 비율' },
+      { el: (() => {
+        const box = h('div', { class: 'ratio-chips' });
+        const paint = () => box.replaceChildren(...RATIOS.map(r => h('button', { class: 'chip' + (S.ratio === r.id ? ' active' : ''), title: r.hint,
+          onclick: () => { setRatio(r.id); paint(); } }, r.label.replace(/ /g, ''))));
+        paint(); return box;
+      })() },
+      ...(app.setStageW && !S.focus ? [{ sep: true }, { title: '영상 영역 크기' },
+        ...[[null, '기본'], [58, '넓게'], [80, '가장 넓게']].map(([p, l]) => ({ label: l, checked: (app.stageW() || null) === p, onClick: () => app.setStageW(p) }))] : []),
+    ], { align: 'right' });
+  }
+  app.stage = { cycleView() { const i = VIEWS.findIndex(v => v.id === viewNow()); setView(VIEWS[(i + 1) % VIEWS.length].id); }, viewMenu, setView, setRatio, cycle() { if (!lastItems.length) return; const i = lastItems.findIndex(x => x.key === curMain); pinned = lastItems[(i + 1) % lastItems.length].key; render(); toast(`큰 화면: ${lastItems.find(x => x.key === pinned)?.name}`, { timeout: 1500 }); } };
 
   on('remote-media', ({ id, media: md }) => {
     if (Object.keys(md).length) remote.set(id, md); else remote.delete(id);
@@ -19,10 +84,30 @@ export function initStage() {
     const d = m.d || {};
     if (d.t === 'mstate') { app.peerState.set(m.from, { mic: d.mic, cam: d.cam }); render(); }
     if (d.t === 'mute-req' && !canLead()) { setMicOn(false); toast('선생님이 마이크를 껐어요. 말할 때 다시 켜세요.'); }
+    // 상대가 "내 목소리가 되돌아와요"를 누름 → 내 마이크가 스피커 소리를 다시 보내는 중이므로 에코 제거를 켬
+    if (d.t === 'echo-req') {
+      const who = app.peers.get(m.from)?.name || '상대';
+      if (S.instrumentMode) app.echo.fixMine(`${who}님에게 자기 목소리가 되돌아가서 에코 제거를 켰어요. 헤드폰을 쓰면 원음 모드로 다시 바꿀 수 있어요.`);
+      else toast(`${who}님에게 에코가 들린대요. 이미 에코 제거가 켜져 있어요 — 스피커 볼륨을 줄이거나 헤드폰을 써 주세요.`, { timeout: 9000, kind: 'warn' });
+    }
     if (d.t === 'share-req') {
       toast(`${app.peers.get(m.from)?.name || '상대'}님이 화면 공유를 요청했어요`, { timeout: 15000, actions: [{ label: '화면 공유 시작', fn: startScreen }] });
     }
   });
+  app.echo = {
+    // 내 쪽 에코 제거 켜기 (스피커로 듣는 중일 때)
+    async fixMine(msg) {
+      setSetting('headphones', false);
+      if (S.instrumentMode) { setSetting('instrumentMode', false); await openMic(); }
+      toast(msg || '에코 제거를 켰어요. 이제 상대 목소리가 되돌아가지 않아요.', { timeout: 8000 });
+    },
+    // 상대에게 에코 제거 요청
+    report() {
+      if (!app.peers.size) return toast('아직 같이 있는 사람이 없어요');
+      app.net.eph({ t: 'echo-req' });
+      toast('상대에게 에코 제거를 켜 달라고 보냈어요. 상대 기기에서 바로 켜져요.', { timeout: 5000 });
+    },
+  };
   app.net.on('peer-join', m => broadcastState(m.id));
   app.net.on('welcome', () => broadcastState());
 
@@ -58,16 +143,39 @@ export function initStage() {
     items.push({ key: 'me:cam', name: `${app.me?.name || '나'} (나)`, stream: preview, video: !!media.cam && media.camOn, micOff: !media.micOn || !media.mic, mirror: true, local: true, daw: !!media.daw });
 
     lastItems = items;
-    const pick = pinned && items.find(i => i.key === pinned)
-      || items.find(i => i.screen && !i.local) || items.find(i => i.remote && i.video) || items.find(i => i.remote)
-      || items.find(i => i.screen) || items[items.length - 1];
     const keep = new Set(items.map(i => i.key));
     for (const [k, t] of tiles) if (!keep.has(k)) { t.v.srcObject = null; t.el.remove(); tiles.delete(k); }
-    curMain = pick?.key;
-    mainEl.replaceChildren(tileFor(pick, true));
-    strip.replaceChildren(...items.filter(i => i !== pick).map(i => tileFor(i, false)));
+    // 누군가 화면 공유를 새로 시작하면 'Logic 화면과 같이 보기'를 권하기
+    const scr = items.filter(i => i.screen && !i.local).map(i => i.key);
+    if (scr.some(k => !seenScreens.has(k)) && viewNow() !== 'logic' && !S.focus)
+      toast('공유 화면이 들어왔어요', { timeout: 6000, actions: [{ label: '같이 보기로 크게', fn: () => setView('logic') }] });
+    seenScreens = new Set(scr);
+
+    const view = viewNow();
+    stageEl.dataset.view = view;
+    if (view === 'side') {
+      // 모두 같은 크기로 나란히 (상대가 먼저, 나는 마지막, 고정한 사람은 맨 앞)
+      const ord = [...items].sort((a, b) => (b.key === pinned) - (a.key === pinned));
+      curMain = ord[0]?.key;
+      mainEl.replaceChildren(...ord.map(i => tileFor(i, false)));
+      strip.replaceChildren();
+      layoutGrid();
+    } else if (view === 'logic') {
+      const screens = items.filter(i => i.screen);
+      const big = screens.find(i => i.key === pinned) || screens.find(i => !i.local) || screens[0];
+      curMain = big?.key;
+      mainEl.replaceChildren(big ? tileFor(big, true) : placeholder());
+      strip.replaceChildren(...items.filter(i => i !== big).map(i => tileFor(i, false)));
+    } else {
+      const pick = pinned && items.find(i => i.key === pinned)
+        || items.find(i => i.screen && !i.local) || items.find(i => i.remote && i.video) || items.find(i => i.remote)
+        || items.find(i => i.screen) || items[items.length - 1];
+      curMain = pick?.key;
+      mainEl.replaceChildren(tileFor(pick, true));
+      strip.replaceChildren(...items.filter(i => i !== pick).map(i => tileFor(i, false)));
+    }
     for (const t of tiles.values()) if (t.v.srcObject && t.v.paused) t.v.play().catch(() => {});
-    $('#stage').classList.toggle('has-strip', items.length > 1);
+    stageEl.classList.toggle('has-strip', strip.children.length > 0);
     renderControls();
   }
 
@@ -77,7 +185,7 @@ export function initStage() {
       const v = h('video', { autoplay: true, playsInline: true, muted: true });
       v.muted = true; v.setAttribute('playsinline', '');
       const el = h('div', { class: 'tile', onclick: () => { pinned = pinned === it.key ? null : it.key; render(); } },
-        v, h('div', { class: 'avatar' }), h('div', { class: 'tile-label' }));
+        h('div', { class: 'tile-in' }, v, h('div', { class: 'avatar' }), h('div', { class: 'tile-label' })));
       t = { el, v }; tiles.set(it.key, t);
     }
     if (t.v.srcObject !== it.stream) t.v.srcObject = it.stream || null;
@@ -92,6 +200,22 @@ export function initStage() {
       h('span', {}, it.name),
       it.daw ? h('span', { class: 'lbl-tag' }, 'DAW') : null].filter(Boolean));
     return t.el;
+  }
+
+  // Logic 보기인데 아직 공유 화면이 없을 때
+  function placeholder() {
+    if (!ph) ph = h('div', { class: 'tile ph' }, h('div', { class: 'tile-in' }));
+    const can = screenSupported();
+    const daw = $('#btnDaw');
+    ph.firstChild.replaceChildren(h('div', { class: 'ph-body' },
+      h('span', { class: 'ph-ico', html: icon('viewLogic', 30) }),
+      h('b', {}, 'Logic 화면을 여기에 크게 띄워요'),
+      h('p', { class: 'muted small' }, can ? '화면 공유에서 Logic Pro 창을 고르면 얼굴은 옆에 작게 보여요.' : '이 기기는 화면 공유가 안 돼요. 상대가 공유하면 여기에 크게 보여요.'),
+      h('div', { class: 'row tight' },
+        can ? h('button', { class: 'btn sm primary', onclick: e => { e.stopPropagation(); startScreen(); } }, h('span', { html: icon('screen', 15) }), 'Logic 창 공유') : null,
+        isTeacher() && app.mode === 'lesson' && app.peers.size ? h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); btnReq.click(); } }, '레슨생 화면 요청') : null,
+        daw && !daw.hidden && !media.daw ? h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); daw.click(); } }, h('span', { html: icon('wave', 15) }), 'Logic 소리도 같이') : null)));
+    return ph;
   }
 
   // 컨트롤
@@ -110,10 +234,13 @@ export function initStage() {
     app.net.eph({ t: 'share-req' }); toast('화면 공유를 요청했어요');
   };
   btnFocus.onclick = () => setFocus(!S.focus);
+  const btnView = $('#btnView');
+  btnView.innerHTML = icon('viewSide', 20);
+  btnView.onclick = () => viewMenu(btnView);
   function setFocus(f) {
     setSetting('focus', f);
     $('#room').classList.toggle('focus', f);
-    $('#stage').style.cssText = '';
+    $('#stage').style.cssText = ''; applyRatio(); render();
     btnFocus.innerHTML = icon(f ? 'shrink' : 'expand', 20);
     btnFocus.title = f ? '영상 크게' : '탭 크게 (영상은 작은 창으로)';
   }
@@ -125,6 +252,8 @@ export function initStage() {
     btnCam.innerHTML = icon(camOn ? 'cam' : 'camOff', 20); btnCam.classList.toggle('off', !camOn); btnCam.title = camOn ? '카메라 끄기' : '카메라 켜기';
     btnScreen.classList.toggle('active', !!media.screen); btnScreen.title = media.screen ? '화면 공유 중지' : '내 화면 공유';
     btnReq.hidden = !(isTeacher() && app.mode === 'lesson');
+    btnView.innerHTML = icon(VIEWS.find(v => v.id === viewNow()).icon, 20);
+    btnView.title = `보기: ${VIEWS.find(v => v.id === viewNow()).label} · 비율 (⇧L)`;
   }
   // PiP 창 드래그 (포커스 모드)
   const stage = $('#stage');
@@ -142,5 +271,6 @@ export function initStage() {
     stage.style.right = 'auto'; stage.style.bottom = 'auto';
   });
   addEventListener('pointerup', () => { drag = null; });
+  applyRatio();
   render();
 }

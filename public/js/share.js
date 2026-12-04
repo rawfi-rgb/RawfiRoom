@@ -3,7 +3,7 @@
 // - 음원: 모두의 기기에서 같은 순간에 재생되는 '같이 듣기' 플레이어 (원본 파일을 각자 받아서 재생 → 음질 손실 0)
 // - 악보 PDF: 모두 악보 탭에 바로 열림
 import { app, $, h, icon, on, emit, toast, fmtBytes, download } from './util.js';
-import { uploadFile, addFileRecord } from './files.js';
+import { uploadFile, addFileRecord, saveUrl, initReshare } from './files.js';
 import { clock } from './clock.js';
 
 const kindOf = (name, type = '') => {
@@ -16,6 +16,8 @@ const kindOf = (name, type = '') => {
 
 export function initShare() {
   const player = app.doc.getMap('player');
+  initReshare();
+  app.saveUrl = saveUrl;
 
   // ── 보내기 ──
   const input = h('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,audio/*,video/*,application/pdf,.mid,.midi,.wav,.aif,.aiff,.flac,.m4a,.mp3',
@@ -72,7 +74,7 @@ export function initShare() {
         } else {
           const info = await uploadFile(f, prog);
           addFileRecord(info);
-          if (kind === 'audio') { play({ url: info.url, name: f.name }); toast(`같이 듣기 시작: ${f.name}`); }
+          if (kind === 'audio') { play({ url: info.url, name: f.name, file: f }); toast(`같이 듣기: 모두 불러오면 바로 시작해요 — ${f.name}`); }
           else if (kind === 'pdf') { emit('open-score', info); app.showTab('score'); app.net.eph({ t: 'share', kind: 'pdf', name: f.name, by: app.me.name }); toast(`악보로 열었어요: ${f.name}`); }
           else { app.net.eph({ t: 'share', kind, url: info.url, name: f.name, size: info.size, by: app.me.name }); toast(`공유했어요: ${f.name}`); }
         }
@@ -88,7 +90,7 @@ export function initShare() {
     if (d.kind === 'image') view({ url: d.url, name: d.name, by: d.by });
     else if (d.kind === 'pdf') { app.showTab('score'); toast(`${d.by}님이 악보를 띄웠어요: ${d.name}`); }
     else if (d.kind === 'video') view({ url: d.url, name: d.name, by: d.by, video: true });
-    else toast(`${d.by}님이 파일을 보냈어요: ${d.name}${d.size ? ` (${fmtBytes(d.size)})` : ''}`, { timeout: 10000, actions: [{ label: '받기', fn: () => { location.href = d.url + '?dl=1'; } }] });
+    else toast(`${d.by}님이 파일을 보냈어요: ${d.name}${d.size ? ` (${fmtBytes(d.size)})` : ''}`, { timeout: 0, actions: [{ label: '받기', fn: () => saveUrl(d.url, d.name) }] });
   });
 
   // ── 사진·영상 보기 창 (화면을 가리지 않는 떠 있는 창) ──
@@ -123,9 +125,30 @@ export function initShare() {
   const outLat = () => (app.ctx?.outputLatency || app.ctx?.baseLatency || 0);
   const target = p => p.pos + (p.playing ? Math.max(0, clock.now() - p.at) / 1000 : 0) + (p.playing ? outLat() : 0);
   let startTimer = null;
+  // 새 음원: 먼저 '정지' 상태로 모두에게 알리고, 모두 다 받으면(최대 8초) 동시에 시작
+  const ready = new Map(); // url → Set(peer id)
+  let pendingStart = null;
   function play(f, pos = 0) {
-    app.doc.transact(() => { player.set('url', f.url); player.set('name', f.name); player.set('pos', pos); player.set('at', clock.now() + 700); player.set('playing', true); player.set('by', app.me.name); });
+    if (f.file && !cache.has(f.url)) cache.set(f.url, URL.createObjectURL(f.file)); // 내 파일은 다시 받지 않음
+    clearTimeout(pendingStart?.timer);
+    app.doc.transact(() => { player.set('url', f.url); player.set('name', f.name); player.set('pos', pos); player.set('at', clock.now()); player.set('playing', false); player.set('by', app.me.name); });
+    const go = () => { if (pendingStart?.url !== f.url) return; clearTimeout(pendingStart.timer); pendingStart = null; if (P().url === f.url) setState(true, pos); };
+    pendingStart = { url: f.url, go, timer: setTimeout(go, 8000) };
+    checkReady();
   }
+  function checkReady() {
+    const ps = pendingStart; if (!ps || loadedUrl !== ps.url) return;
+    const got = ready.get(ps.url) || new Set();
+    const ids = [...app.peers.keys()];
+    timeEl.textContent = ids.length ? `모두 불러오는 중… (${ids.filter(i => got.has(i)).length}/${ids.length})` : '';
+    if (ids.every(i => got.has(i))) ps.go();
+  }
+  app.net.on('eph', m => {
+    if (m.d?.t !== 'player-ready') return;
+    if (!ready.has(m.d.url)) ready.set(m.d.url, new Set());
+    ready.get(m.d.url).add(m.from);
+    checkReady();
+  });
   const P = () => ({ url: player.get('url'), name: player.get('name'), pos: player.get('pos') || 0, at: player.get('at') || 0, playing: !!player.get('playing'), by: player.get('by') });
   function setState(playing, pos) { app.doc.transact(() => { player.set('pos', pos); player.set('at', clock.now() + (playing ? 400 : 0)); player.set('playing', playing); }); }
 
@@ -140,16 +163,59 @@ export function initShare() {
   const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; if (app.playerOut) app.playerOut.gain.value = +volIn.value; } });
   const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });
   bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seek, timeEl)), playBtn, volIn,
-    h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) location.href = p.url + '?dl=1'; } }), closeBtn);
+    h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) saveUrl(p.url, p.name); } }), closeBtn);
   $('#room').append(bar);
+
+  // 음원을 먼저 기기에 통째로 받아 두고 재생 (서버에서 흘려받으며 재생하면 끊김 → 위치 맞춤 → 또 끊김이 반복됨)
+  const cache = new Map(); // url → objectURL (최근 3개)
+  let loading = null, loadedUrl = null;
+  async function load(url) {
+    if (cache.has(url)) return cache.get(url);
+    if (loading?.url === url) return loading.promise;
+    const ctrl = new AbortController();
+    loading?.ctrl.abort();
+    const promise = (async () => {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(res.status);
+      const total = +res.headers.get('content-length') || 0;
+      const reader = res.body.getReader(), parts = []; let got = 0, lastPaint = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value); got += value.length;
+        if (performance.now() - lastPaint > 150) { lastPaint = performance.now(); timeEl.textContent = total ? `불러오는 중 ${Math.round(got / total * 100)}%` : `불러오는 중 ${(got / 1048576).toFixed(1)}MB`; }
+      }
+      const obj = URL.createObjectURL(new Blob(parts, { type: res.headers.get('content-type') || 'audio/mpeg' }));
+      cache.set(url, obj);
+      while (cache.size > 3) { const [k, v] = cache.entries().next().value; if (k === loadedUrl) break; URL.revokeObjectURL(v); cache.delete(k); }
+      return obj;
+    })();
+    loading = { url, ctrl, promise };
+    try { return await promise; } finally { if (loading?.promise === promise) loading = null; }
+  }
 
   function sync() {
     const p = P();
     bar.hidden = !p.url;
     if (!p.url) { audio.pause(); return; }
     route();
-    if (!audio.src.endsWith(p.url)) { audio.src = p.url; }
     nameEl.textContent = p.name || '';
+    if (loadedUrl !== p.url) {
+      audio.pause();
+      bar.classList.add('loading');
+      timeEl.textContent = '불러오는 중…';
+      const url = p.url;
+      load(url).then(obj => {
+        if (P().url !== url) return;
+        loadedUrl = url; audio.src = obj; bar.classList.remove('loading');
+        audio.addEventListener('loadedmetadata', () => { sync(); app.net.eph({ t: 'player-ready', url }); checkReady(); }, { once: true });
+      }).catch(e => {
+        if (e?.name === 'AbortError' || P().url !== url) return;
+        loadedUrl = url; audio.src = url; bar.classList.remove('loading'); // 실패하면 예전처럼 바로 재생
+        audio.addEventListener('loadedmetadata', () => { sync(); app.net.eph({ t: 'player-ready', url }); checkReady(); }, { once: true });
+      });
+      return;
+    }
     playBtn.innerHTML = icon(p.playing ? 'stop' : 'play', 16);
     playBtn.title = p.playing ? '모두 정지' : '모두 재생';
     clearTimeout(startTimer);
@@ -166,16 +232,18 @@ export function initShare() {
   }
   function blocked() { toast('같이 듣기 소리를 켜려면 눌러주세요', { timeout: 0, actions: [{ label: '소리 켜기', fn: () => { app.ctx?.resume(); audio.play().catch(() => {}); } }] }); }
   // 기기마다 재생 위치가 벌어지지 않게 계속 맞춤
+  // 크게 벌어졌을 때만 한 번 점프하고(3초에 한 번까지), 작은 차이는 ±2% 속도로 티 안 나게 따라잡음
+  let lastJump = 0;
   setInterval(() => {
     const p = P();
-    if (!p.url || !p.playing || audio.paused || !audio.duration) return;
+    if (!p.url || !p.playing || audio.paused || !audio.duration || audio.seeking || audio.readyState < 3) return;
     const want = target(p), diff = audio.currentTime - want;
     if (want > audio.duration) return;
-    if (Math.abs(diff) > 0.25) audio.currentTime = want;
-    else audio.playbackRate = Math.abs(diff) > 0.02 ? 1 - Math.max(-0.05, Math.min(0.05, diff)) : 1;
+    if (Math.abs(diff) > 0.4 && performance.now() - lastJump > 3000) { lastJump = performance.now(); audio.playbackRate = 1; audio.currentTime = want; }
+    else audio.playbackRate = Math.abs(diff) > 0.04 ? 1 - Math.max(-0.02, Math.min(0.02, diff / 2)) : 1;
   }, 1000);
   audio.addEventListener('timeupdate', () => {
-    if (seeking || !audio.duration) return;
+    if (seeking || !audio.duration || bar.classList.contains('loading')) return;
     seek.value = audio.currentTime / audio.duration;
     timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
   });

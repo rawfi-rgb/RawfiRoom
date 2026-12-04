@@ -96,7 +96,7 @@
           <input id="pjName" class="input lg" maxlength="30" placeholder="이름을 입력하세요" autocomplete="name"></label>
         <label class="field" id="pjLabelWrap" hidden><span class="field-label">이 방 이름 <span class="muted">(나만 보여요 · 처음 화면 목록에 표시)</span></span>
           <input id="pjLabel" class="input" maxlength="30" placeholder="예: 김민수 기타 레슨"></label>
-        <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">끄면 스피커용 에코 제거를 켜요 (하울링 방지)</span></span><input type="checkbox" class="switch" id="pjPhones" checked></label>
+        <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">켜면 악기 원음 그대로 · 스피커(모니터 스피커 포함)로 들으면 꺼 두세요 — 상대 목소리가 되돌아가는 에코를 막아요</span></span><input type="checkbox" class="switch" id="pjPhones"></label>
         <button class="btn primary lg" id="pjEnter">입장하기</button>
         <p id="pjMsg" class="muted small"></p>
         <p class="muted small pj-keys">단축키: <kbd>1</kbd>~<kbd>4</kbd> 모드 선택 · <kbd>Enter</kbd> 입장 · <kbd>Esc</kbd> 처음 화면</p>
@@ -150,6 +150,7 @@
           <button class="ctrl" id="btnScreen" title="화면 공유"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
           <button class="ctrl" id="btnDaw" title="Logic Pro 소리 실시간 공유" hidden></button>
           <button class="ctrl" id="btnReqScreen" title="레슨생 화면 요청" hidden><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 13V7M9 10l3 3 3-3"/></svg></button>
+          <button class="ctrl" id="btnView" title="보기 방식 · 비율"></button>
           <button class="ctrl" id="btnFocus" title="탭 크게"></button>
         </div>
       </section>
