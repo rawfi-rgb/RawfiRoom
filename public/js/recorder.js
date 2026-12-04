@@ -29,7 +29,7 @@ export function initRecorder() {
     lim.threshold.value = -3; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.2;
     bus.connect(lim); lim.connect(dest);
     app.synth.master.connect(bus); // 내장 악기
-    const player = app.playerOut || null; // 같이 듣기 음원
+    const player = app.playerTap?.(ctx) || null; // 같이 듣기 음원 (재생 중일 때)
     player?.connect(bus);
     return { bus, dest, lim, srcs: new Map(), player };
   }

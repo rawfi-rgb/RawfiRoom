@@ -113,17 +113,20 @@ export function initShare() {
 
   // ── 같이 듣기 플레이어 (Y 'player': url,name,playing,pos,at) ──
   const audio = new Audio(); audio.preload = 'auto'; audio.crossOrigin = 'anonymous';
-  let routed = false;
-  function route() {
-    if (routed || !app.ctx) return;
-    try {
-      const src = app.ctx.createMediaElementSource(audio), g = app.ctx.createGain();
-      src.connect(g); g.connect(app.ctx.destination);
-      app.playerOut = g; routed = true; // 녹화 믹스에도 들어가도록 노출
-    } catch {}
+  // 음원은 브라우저 기본 재생으로 (악기용 저지연 오디오 엔진을 거치면 느린 기기에서 지지직·끊김)
+  // 녹화할 때만 소리를 따로 떠서 섞음
+  app.playerTap = ctx => {
+    try { const s = audio.captureStream?.(); return s?.getAudioTracks().length ? ctx.createMediaStreamSource(s) : null; } catch { return null; }
+  };
+  // 재생 기준점: 시작할 때 한 번만 시계를 읽어 내 기기 시간으로 고정
+  // (계속 시계를 다시 읽으면 네트워크로 잰 시계가 수십 ms씩 흔들려서, 그때마다 속도 조절·건너뛰기 → 끊김)
+  let anchor = null;
+  function anchorFor(p) {
+    const key = `${p.url}|${p.at}|${p.pos}`;
+    if (!anchor || anchor.key !== key) anchor = { key, start: clock.toLocalPerf(p.at), pos: p.pos };
+    return anchor;
   }
-  const outLat = () => (app.ctx?.outputLatency || app.ctx?.baseLatency || 0);
-  const target = p => p.pos + (p.playing ? Math.max(0, clock.now() - p.at) / 1000 : 0) + (p.playing ? outLat() : 0);
+  const target = p => { if (!p.playing) return p.pos; const a = anchorFor(p); return a.pos + Math.max(0, performance.now() - a.start) / 1000; };
   let startTimer = null;
   // 새 음원: 먼저 '정지' 상태로 모두에게 알리고, 모두 다 받으면(최대 8초) 동시에 시작
   const ready = new Map(); // url → Set(peer id)
@@ -160,7 +163,7 @@ export function initShare() {
   seek.addEventListener('input', () => { seeking = true; timeEl.textContent = fmt(seek.value * (audio.duration || 0)) + ' / ' + fmt(audio.duration); });
   seek.addEventListener('change', () => { seeking = false; const p = P(); setState(p.playing, seek.value * (audio.duration || 0)); });
   const timeEl = h('span', { class: 'muted small player-time' }, '0:00');
-  const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; if (app.playerOut) app.playerOut.gain.value = +volIn.value; } });
+  const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; } });
   const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });
   bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seek, timeEl)), playBtn, volIn,
     h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) saveUrl(p.url, p.name); } }), closeBtn);
@@ -198,7 +201,6 @@ export function initShare() {
     const p = P();
     bar.hidden = !p.url;
     if (!p.url) { audio.pause(); return; }
-    route();
     nameEl.textContent = p.name || '';
     if (loadedUrl !== p.url) {
       audio.pause();
@@ -220,28 +222,31 @@ export function initShare() {
     playBtn.title = p.playing ? '모두 정지' : '모두 재생';
     clearTimeout(startTimer);
     if (!p.playing) { audio.pause(); try { audio.currentTime = p.pos; } catch {} return; }
-    const waitMs = clock.toLocalPerf(p.at) - performance.now() - outLat() * 1000;
+    const waitMs = anchorFor(p).start - performance.now();
     if (waitMs > 5) {
       try { audio.currentTime = p.pos; } catch {}
       audio.pause();
       startTimer = setTimeout(() => audio.play().catch(blocked), waitMs);
     } else {
-      try { audio.currentTime = target(p); } catch {}
-      audio.play().catch(blocked);
+      // 이미 재생 중이고 위치가 거의 맞으면 건드리지 않음 (재접속 등으로 다시 불려도 끊기지 않게)
+      const want = target(p);
+      if (audio.paused || Math.abs(audio.currentTime - want) > 0.3) { try { audio.currentTime = want; } catch {} }
+      if (audio.paused) audio.play().catch(blocked);
     }
   }
   function blocked() { toast('같이 듣기 소리를 켜려면 눌러주세요', { timeout: 0, actions: [{ label: '소리 켜기', fn: () => { app.ctx?.resume(); audio.play().catch(() => {}); } }] }); }
   // 기기마다 재생 위치가 벌어지지 않게 계속 맞춤
-  // 크게 벌어졌을 때만 한 번 점프하고(3초에 한 번까지), 작은 차이는 ±2% 속도로 티 안 나게 따라잡음
-  let lastJump = 0;
+  // 속도는 건드리지 않음. 시작 때 맞춘 뒤 0.3초 넘게 벌어졌을 때만(20초에 한 번까지) 한 번 다시 맞춤
+  let lastJump = performance.now();
   setInterval(() => {
     const p = P();
     if (!p.url || !p.playing || audio.paused || !audio.duration || audio.seeking || audio.readyState < 3) return;
-    const want = target(p), diff = audio.currentTime - want;
-    if (want > audio.duration) return;
-    if (Math.abs(diff) > 0.4 && performance.now() - lastJump > 3000) { lastJump = performance.now(); audio.playbackRate = 1; audio.currentTime = want; }
-    else audio.playbackRate = Math.abs(diff) > 0.04 ? 1 - Math.max(-0.02, Math.min(0.02, diff / 2)) : 1;
-  }, 1000);
+    if (performance.now() - lastJump < 20000) return;
+    if (Math.abs(audio.currentTime - target(p)) < 0.3) return;
+    anchor = null; // 그동안 더 정확해진 시계로 기준점을 다시 잡음
+    const want = target(p);
+    if (want < audio.duration) { lastJump = performance.now(); audio.currentTime = want; }
+  }, 2000);
   audio.addEventListener('timeupdate', () => {
     if (seeking || !audio.duration || bar.classList.contains('loading')) return;
     seek.value = audio.currentTime / audio.duration;
