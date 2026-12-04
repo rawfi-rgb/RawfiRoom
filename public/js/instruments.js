@@ -1,13 +1,20 @@
 // 하단 독(건반/지판) + 악기·MIDI 탭: 노트 라우팅, 가상악기, MIDI 장치, MIDI 녹음(.mid → Logic Pro)
-import { app, $, h, icon, on, setSetting, toast, download, isTeacher } from './util.js';
+import { app, $, h, icon, on, setSetting, toast, download, isTeacher, menu } from './util.js';
+import { media } from './media.js';
 import { Keyboard, Fretboard, noteName } from './keyboard.js';
 import { INSTRUMENTS } from './synth.js';
 import { uploadFile, addFileRecord } from './files.js';
 
 const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16 };
 
+// 내 가상악기: 브라우저는 Logic 플러그인(AU)을 직접 못 열어서,
+// 노트를 Mac의 가상 MIDI 포트(IAC 드라이버)로 Logic에 보내고 → Logic의 내 가상악기가 연주 → Logic 공유로 상대에게 들림
+const VI = { id: 'logic', name: '내 가상악기 (Logic)', emoji: '🎛' };
+const ALL_INST = [...INSTRUMENTS, VI];
+
 export function initInstruments(pane) {
   const S = app.settings, synth = app.synth, midi = app.midi;
+  const vi = () => S.inst === 'logic';
   synth.setVolume(S.synthVol); synth.setReverb(S.reverb);
 
   // ── 노트 라우팅 ──────────────────────────────
@@ -15,16 +22,19 @@ export function initInstruments(pane) {
   const recAdd = (who, type, a, b) => { if (rec.on) rec.ev.push({ t: performance.now() - rec.t0, who, type, a, b }); };
 
   function local(n, v, isOn, origin) {
-    if (origin !== 'midi' || S.monitorMidiIn) isOn ? synth.noteOn('me', n, v, S.inst) : synth.noteOff('me', n);
+    if (!vi() && (origin !== 'midi' || S.monitorMidiIn)) isOn ? synth.noteOn('me', n, v, S.inst) : synth.noteOff('me', n);
+    if (!isOn) synth.noteOff('me', n);
     light(n, 'me', isOn);
-    if (origin !== 'midi' || S.sendMidiIn) app.rtc.sendData({ t: 'midi', n, v, on: isOn, inst: S.inst, s: S.letPeerSynth, ts: app.clock?.now() }, { fast: true });
-    if (origin !== 'midi' && S.localToMidiOut) midi.noteOut(n, v, isOn);
+    // 가상악기 모드면 상대 기기에서 내장 소리는 안 냄 (Logic 공유로 진짜 악기 소리를 들음)
+    if (origin !== 'midi' || S.sendMidiIn) app.rtc.sendData({ t: 'midi', n, v, on: isOn, inst: vi() ? 'piano' : S.inst, s: S.letPeerSynth && !vi(), ts: app.clock?.now() }, { fast: true });
+    // 화면 건반·컴퓨터 키보드 → Logic. (MIDI 건반은 Logic이 직접 받으므로 두 번 보내지 않음)
+    if (origin !== 'midi' && (S.localToMidiOut || vi())) midi.noteOut(n, v, isOn);
     recAdd('me', isOn ? 'on' : 'off', n, v);
   }
   function localCC(c, v, origin) {
     if (c === 64) { synth.setSustain('me', v >= 64); setPedalUI(v >= 64); }
     if (origin !== 'midi' || S.sendMidiIn) app.rtc.sendData({ t: 'cc', c, v, ts: app.clock?.now() }, { fast: true });
-    if (origin !== 'midi' && S.localToMidiOut) midi.ccOut(c, v);
+    if (origin !== 'midi' && (S.localToMidiOut || vi())) midi.ccOut(c, v);
     recAdd('me', 'cc', c, v);
   }
   midi.onNote = (n, v, isOn) => local(n, v, isOn, 'midi');
@@ -44,13 +54,15 @@ export function initInstruments(pane) {
   function playRemote(from, d) {
     const src = 'p' + from;
     if (d.t === 'midi') {
-      if (S.remoteToSynth && d.s !== false) d.on ? synth.noteOn(src, d.n, d.v, d.inst || S.inst) : synth.noteOff(src, d.n);
-      if (S.remoteToMidiOut) midi.noteOut(d.n, d.v, d.on);
+      // 가상악기 모드: 상대 연주도 내 Logic 가상악기로 (내장 소리 대신)
+      if (!vi() && S.remoteToSynth && d.s !== false) d.on ? synth.noteOn(src, d.n, d.v, d.inst === 'logic' ? 'piano' : d.inst || S.inst) : synth.noteOff(src, d.n);
+      if (!d.on) synth.noteOff(src, d.n);
+      if (S.remoteToMidiOut || vi()) midi.noteOut(d.n, d.v, d.on);
       light(d.n, 'peer', d.on);
       recAdd(from, d.on ? 'on' : 'off', d.n, d.v);
     } else if (d.t === 'cc') {
       if (d.c === 64) synth.setSustain(src, d.v >= 64);
-      if (S.remoteToMidiOut) midi.ccOut(d.c, d.v);
+      if (S.remoteToMidiOut || vi()) midi.ccOut(d.c, d.v);
       recAdd(from, 'cc', d.c, d.v);
     }
   }
@@ -65,7 +77,8 @@ export function initInstruments(pane) {
   const pedal = h('button', { class: 'chip', title: '서스테인 페달 (Space)', onclick: () => localCC(64, pedal.classList.contains('active') ? 0 : 127, 'touch') }, '페달');
   const setPedalUI = o => pedal.classList.toggle('active', o);
   const instSel = h('select', { class: 'select sm', title: '가상악기', onchange: () => setInst(instSel.value) },
-    ...INSTRUMENTS.map(i => h('option', { value: i.id, selected: i.id === S.inst }, i.name)));
+    ...INSTRUMENTS.map(i => h('option', { value: i.id, selected: i.id === S.inst }, i.name)),
+    h('option', { value: 'logic', selected: S.inst === 'logic' }, '🎛 내 가상악기 (Logic)'));
   const midiDot = h('span', { class: 'midi-dot', title: 'MIDI 신호' });
   const viewSeg = h('div', { class: 'seg sm' },
     h('button', { class: 'seg-btn', 'data-v': 'keys', onclick: () => setView('keys') }, '건반'),
@@ -118,8 +131,37 @@ export function initInstruments(pane) {
   addEventListener('blur', () => { for (const [c, n] of held) local(n, 0, false, 'key'); held.clear(); });
 
   function setInst(id) {
+    const was = S.inst;
+    if (id !== 'logic' && was === 'logic') midi.panicOut();
     setSetting('inst', id); instSel.value = id;
     for (const c of instGrid.children) c.classList.toggle('active', c.dataset.id === id);
+    if (id === 'logic') synth.allOff('me');
+    if (id === 'logic' && was !== 'logic') setupVI();
+  }
+  // ── 내 가상악기 연결 도우미 ──
+  async function setupVI(anchor = instSel) {
+    if (!midi.supported) return toast('이 브라우저는 MIDI를 지원하지 않아요. Mac의 Chrome에서 써 주세요.', { kind: 'warn', timeout: 8000 });
+    if (!midi.access) await midi.init();
+    if (!midi.access) return toast('MIDI 사용을 허용해야 Logic으로 보낼 수 있어요 (주소창 왼쪽 자물쇠 → MIDI 허용)', { kind: 'warn', timeout: 9000 });
+    const outs = midi.outputs();
+    const iac = outs.find(o => o.id === S.midiOut) || outs.find(o => /iac|버스|bus/i.test(o.name));
+    if (iac && iac.id !== S.midiOut) { setSetting('midiOut', iac.id); midi.bind(); }
+    const daw = !!media.daw;
+    const step = (ok, title, desc) => h('li', { class: ok ? 'ok' : '' }, h('b', {}, (ok ? '✓ ' : '') + title), desc ? h('span', { class: 'muted small block' }, desc) : null);
+    menu(anchor, [
+      { title: '내 가상악기로 연주하기' },
+      { el: h('div', { class: 'vi-guide' },
+        h('ol', { class: 'vi-steps' },
+          step(!!iac, iac ? `MIDI 출력: ${iac.name}` : 'Mac 가상 MIDI 포트(IAC) 켜기',
+            iac ? null : '응용 프로그램 › 유틸리티 › Audio MIDI 설정 → 윈도우 › MIDI 스튜디오 보기 → IAC 드라이버 더블클릭 → "기기가 온라인 상태임" 체크. 켠 뒤 이 창을 다시 여세요.'),
+          step(false, 'Logic에서 소프트웨어 악기 트랙에 내 가상악기 불러오기', '그 트랙을 선택해 두면 RawfiRoom 건반·레슨생 연주가 그 악기로 소리 나요.'),
+          step(daw, daw ? 'Logic 소리 공유 중' : 'Logic 소리 공유 켜기', daw ? null : '레슨생도 가상악기 소리를 들으려면 Logic 출력을 BlackHole로 공유하세요.')),
+        h('p', { class: 'menu-note' }, '화면 건반·컴퓨터 키보드·레슨생 연주가 Logic으로 가요. 내 MIDI 건반은 Logic이 직접 받아요. 내장 악기 소리는 꺼져요.'),
+        h('div', { class: 'row tight wrap' },
+          !daw ? h('button', { class: 'btn sm primary', onclick: () => $('#btnDaw')?.click() }, 'Logic 소리 공유 켜기') : null,
+          h('button', { class: 'btn sm', onclick: () => setupVI(anchor) }, '다시 확인'),
+          h('button', { class: 'btn sm', onclick: () => { midi.noteOut(60, 100, true); setTimeout(() => midi.noteOut(60, 0, false), 400); toast(iac ? '도(C4)를 보냈어요 — Logic에서 소리가 나면 연결 완료' : 'IAC 포트를 먼저 켜 주세요'); } }, '테스트 음 보내기'))) },
+    ], { align: 'left', className: 'menu-wide' });
   }
   function panic() {
     synth.allOff(); midi.panicOut(); kb.releaseAll(); fb.releaseAll(); kb.clear(); fb.clear(); setPedalUI(false);
@@ -128,7 +170,7 @@ export function initInstruments(pane) {
   }
 
   // ── 악기·MIDI 탭 ─────────────────────────────
-  const instGrid = h('div', { class: 'inst-grid' }, ...INSTRUMENTS.map(i =>
+  const instGrid = h('div', { class: 'inst-grid' }, ...ALL_INST.map(i =>
     h('button', { class: 'inst-card' + (i.id === S.inst ? ' active' : ''), 'data-id': i.id, onclick: () => setInst(i.id) },
       h('span', { class: 'inst-emoji' }, i.emoji), h('span', {}, i.name))));
 

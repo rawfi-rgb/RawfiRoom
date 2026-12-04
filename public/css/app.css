@@ -879,3 +879,8 @@ body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-v
 body.score-full-on .panel { container-type: normal; }
 .tab-pane.score-full { position: fixed; inset: 0; z-index: 950; background: var(--bg); display: flex; flex-direction: column; }
 .tab-pane.score-full .score-view { padding: 16px; }
+
+/* 내 가상악기 연결 도우미 */
+.vi-guide { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+.vi-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.vi-steps li.ok b { color: var(--good, #3ecf8e); }
