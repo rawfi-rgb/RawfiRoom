@@ -872,3 +872,10 @@ body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-v
 }
 
 .ratio-chips .chip-sep { flex-basis: 100%; height: 0; }
+
+/* 악보: 다시 하기 아이콘(되돌리기 좌우 반전), 전체 화면 */
+.tool-btn.redo svg { transform: scaleX(-1); }
+.tool-btn:disabled { opacity: .35; cursor: default; }
+body.score-full-on .panel { container-type: normal; }
+.tab-pane.score-full { position: fixed; inset: 0; z-index: 950; background: var(--bg); display: flex; flex-direction: column; }
+.tab-pane.score-full .score-view { padding: 16px; }

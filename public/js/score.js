@@ -18,6 +18,8 @@ function loadPdfJs() {
 
 const COLORS = ['#e5484d', '#2f6fed', '#18a058', '#111111', '#f59e0b', '#a855f7'];
 
+import * as Y from 'https://cdn.jsdelivr.net/npm/yjs@13.6.20/+esm';
+
 export function initScore(pane) {
   const doc = app.doc, S = app.settings;
   const ys = doc.getMap('score');        // current, page
@@ -26,7 +28,10 @@ export function initScore(pane) {
   const perm = doc.getMap('perm');
   const locked = () => !canLead() && !!perm.get('lockPages');
   const inkBlocked = () => !canLead() && perm.get('studentInk') === false;
-  const st = { tool: 'pen', color: COLORS[0], width: 3, zoom: 1, page: 1, follow: true, pdf: null, pdfUrl: null, imgs: new Map(),
+  // 되돌리기: 내 필기·지우기·페이지 지우기만 기록 (상대 필기는 건드리지 않음) → ⌘Z / ⇧⌘Z
+  const INK = { ink: true };
+  const um = new Y.UndoManager(strokes, { trackedOrigins: new Set([INK]), captureTimeout: 0 });
+  const st = { fit: S.scoreFit || 'width', tool: 'pen', color: COLORS[0], width: 3, zoom: 1, page: 1, follow: true, pdf: null, pdfUrl: null, imgs: new Map(),
     penOnly: S.penOnly === 'on', drawing: null, live: new Map(), W: 0, H: 0, dpr: 1, token: 0, scroller: null };
 
   // ── 툴바 ──
@@ -38,11 +43,14 @@ export function initScore(pane) {
   const toolBtns = [['hand', '이동'], ['pen', '펜'], ['marker', '형광펜'], ['eraser', '지우개']].map(([t, label]) =>
     h('button', { class: 'tool-btn', 'data-tool': t, title: label, 'aria-label': label, html: icon(t, 20), onclick: () => setTool(t) }));
   const colorBtn = h('button', { class: 'tool-btn', title: '색·굵기', onclick: e => openColors(e.currentTarget) }, h('span', { class: 'swatch' }));
-  const undoB = h('button', { class: 'tool-btn', title: '내 마지막 필기 취소', html: icon('undo', 20), onclick: undo });
+  const undoB = h('button', { class: 'tool-btn', title: '되돌리기 (⌘Z)', html: icon('undo', 20), onclick: undo });
+  const redoB = h('button', { class: 'tool-btn redo', title: '다시 하기 (⇧⌘Z)', html: icon('undo', 20), onclick: redo });
+  const fitB = h('button', { class: 'tool-btn', onclick: () => setFit(st.fit === 'page' ? 'width' : 'page') });
+  const fullB = h('button', { class: 'tool-btn', title: '악보 전체 화면 (Esc로 닫기)', html: icon('expand', 20), onclick: () => toggleFull() });
   const moreB = h('button', { class: 'tool-btn', title: '더보기', html: icon('more', 20), onclick: e => openMore(e.currentTarget) });
   const bar = h('div', { class: 'toolbar' },
     libBtn, h('div', { class: 'pager' }, prevB, pageLbl, nextB), followB, h('span', { class: 'spacer' }),
-    h('div', { class: 'tools' }, ...toolBtns, colorBtn, undoB, moreB));
+    h('div', { class: 'tools' }, ...toolBtns, colorBtn, undoB, redoB, fitB, fullB, moreB));
 
   const bg = h('canvas', { class: 'page-bg' }), ink = h('canvas', { class: 'page-ink' });
   const wrap = h('div', { class: 'page-wrap' }, bg, ink);
@@ -131,7 +139,9 @@ export function initScore(pane) {
     menu(anchor, [
       { label: '확대', icon: 'zoomIn', keepOpen: true, onClick: () => zoom(1.2) },
       { label: '축소', icon: 'zoomOut', keepOpen: true, onClick: () => zoom(1 / 1.2) },
-      { label: '폭에 맞추기', icon: 'expand', onClick: () => { st.zoom = 1; render(); } },
+      { label: '폭에 맞추기', icon: 'expand', checked: st.fit === 'width', onClick: () => setFit('width') },
+      { label: '페이지 전체 보기', icon: 'shrink', checked: st.fit === 'page', onClick: () => setFit('page') },
+      { label: pane.classList.contains('score-full') ? '전체 화면 닫기' : '악보 전체 화면', icon: 'expand', hint: 'Esc로 닫기', onClick: () => toggleFull() },
       { sep: true },
       { label: '펜(Apple Pencil)으로만 필기', hint: '손가락은 스크롤', checked: st.penOnly, onClick: () => { st.penOnly = !st.penOnly; setSetting('penOnly', st.penOnly ? 'on' : 'off'); } },
       s?.kind === 'staff' ? { label: '오선지 페이지 추가', icon: 'plus', onClick: () => { scores.set(ys.get('current'), { ...s, pages: (s.pages || 1) + 1 }); setPage((s.pages || 1) + 1); } } : null,
@@ -141,6 +151,31 @@ export function initScore(pane) {
     ], { align: 'right' });
   }
   function zoom(f) { st.zoom = Math.min(4, Math.max(0.5, st.zoom * f)); render(); }
+  // ── 보기: 폭 맞춤 / 페이지 전체, 전체 화면 ──
+  function setFit(f) { st.fit = f; st.zoom = 1; setSetting('scoreFit', f); paintFit(); render(); }
+  function paintFit() {
+    fitB.innerHTML = icon(st.fit === 'page' ? 'expand' : 'shrink', 20);
+    fitB.title = st.fit === 'page' ? '폭에 맞추기 (크게)' : '페이지 전체 보기 (한 장이 다 보이게)';
+    fitB.classList.toggle('active', st.fit === 'page');
+  }
+  let fitBeforeFull = null;
+  function toggleFull(on = !pane.classList.contains('score-full')) {
+    pane.classList.toggle('score-full', on);
+    document.body.classList.toggle('score-full-on', on);
+    if (on) {
+      fitBeforeFull = st.fit; st.fit = 'page'; st.zoom = 1;
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      toast('악보 전체 화면 · ←→ 페이지 · ⌘Z 되돌리기 · Esc 닫기', { timeout: 2500 });
+    } else {
+      if (fitBeforeFull) st.fit = fitBeforeFull; fitBeforeFull = null;
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    }
+    fullB.innerHTML = icon(on ? 'shrink' : 'expand', 20);
+    fullB.classList.toggle('active', on);
+    paintFit(); render();
+  }
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && pane.classList.contains('score-full')) toggleFull(false); });
+  paintFit();
 
   // ── 페이지 ──
   function setPage(n) {
@@ -179,7 +214,7 @@ export function initScore(pane) {
     libBtn.querySelector('.lib-name').textContent = s ? s.name : '악보함';
     if (!s) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    const W = Math.max(200, Math.floor((view.clientWidth - 24) * st.zoom));
+    let W = Math.max(200, Math.floor((view.clientWidth - 24) * st.zoom));
     let aspect = 1.414, draw;
     try {
       if (s.kind === 'pdf') {
@@ -208,6 +243,8 @@ export function initScore(pane) {
       }
     } catch (e) { toast(e.message || '악보를 열 수 없어요', { kind: 'warn' }); return; }
     if (token !== st.token) return;
+    // 페이지 전체 보기: 한 장이 화면 높이 안에 다 들어오게
+    if (st.fit === 'page') W = Math.max(120, Math.floor(Math.min(view.clientWidth - 24, (view.clientHeight - 24) / aspect) * st.zoom));
     const H = Math.round(W * aspect);
     st.W = W; st.H = H; st.dpr = dpr;
     for (const c of [bg, ink]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + 'px'; c.style.height = H + 'px'; }
@@ -260,7 +297,7 @@ export function initScore(pane) {
     for (const item of e.changes.added) for (const c of item.content.getContent()) st.live.delete(c.id);
     reqInk();
   });
-  new ResizeObserver(() => { clearTimeout(st.rt); st.rt = setTimeout(() => { if (Math.abs(view.clientWidth - st.lastVW) > 4) { st.lastVW = view.clientWidth; render(); } }, 120); }).observe(view);
+  new ResizeObserver(() => { clearTimeout(st.rt); st.rt = setTimeout(() => { if (Math.abs(view.clientWidth - st.lastVW) > 4 || (st.fit === 'page' && Math.abs(view.clientHeight - st.lastVH) > 4)) { st.lastVW = view.clientWidth; st.lastVH = view.clientHeight; render(); } }, 120); }).observe(view);
 
   // ── 필기 입력 ──
   const pt = e => {
@@ -308,7 +345,7 @@ export function initScore(pane) {
     const d = st.drawing;
     if (!d || d.pid !== e.pointerId) return;
     st.drawing = null;
-    strokes.push([{ id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, p: d.p, by: d.by }]);
+    doc.transact(() => strokes.push([{ id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, p: d.p, by: d.by }]), INK);
     app.net.eph({ t: 'ink-end', id: d.id });
     reqInk();
   };
@@ -344,19 +381,19 @@ export function initScore(pane) {
       if (k.sid !== sid || k.pg !== st.page || (!canLead() && k.by !== app.me.id)) return;
       for (let j = 0; j < k.p.length; j += 2) if (Math.hypot(k.p[j] - x, k.p[j + 1] - y) < r + k.w / 2000) { del.push(i); return; }
     });
-    if (del.length) doc.transact(() => { for (const i of del.reverse()) strokes.delete(i, 1); });
+    if (del.length) doc.transact(() => { for (const i of del.reverse()) strokes.delete(i, 1); }, INK);
   }
-  function undo() {
-    const arr = strokes.toArray();
-    for (let i = arr.length - 1; i >= 0; i--) if (arr[i].by === app.me.id && arr[i].sid === ys.get('current')) { strokes.delete(i, 1); return; }
-    toast('되돌릴 내 필기가 없어요');
-  }
+  function undo() { if (um.undoStack.length) um.undo(); else toast('되돌릴 필기가 없어요', { timeout: 1500 }); }
+  function redo() { if (um.redoStack.length) um.redo(); else toast('다시 할 필기가 없어요', { timeout: 1500 }); }
+  const paintUndo = () => { undoB.disabled = !um.undoStack.length; redoB.disabled = !um.redoStack.length; };
+  for (const ev of ['stack-item-added', 'stack-item-popped', 'stack-cleared']) um.on(ev, paintUndo);
+  paintUndo();
   async function clearPage() {
     const all = canLead();
     const sid = ys.get('current'), arr = strokes.toArray();
     const gone = arr.filter(k => k.sid === sid && k.pg === st.page && (all || k.by === app.me.id));
     if (!gone.length) return toast('지울 필기가 없어요');
-    doc.transact(() => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].sid === sid && arr[i].pg === st.page && (all || arr[i].by === app.me.id)) strokes.delete(i, 1); });
+    doc.transact(() => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i].sid === sid && arr[i].pg === st.page && (all || arr[i].by === app.me.id)) strokes.delete(i, 1); }, INK);
     toast(`필기 ${gone.length}획을 지웠어요`, { timeout: 10000, actions: [{ label: '되돌리기', fn: () => { strokes.push(gone); toast('필기를 되살렸어요'); } }] });
   }
   // 수업 기록용: 필기가 있는 모든 악보 페이지를 '악보 + 필기' PNG로 (화면과 별개로 그림)
@@ -402,7 +439,15 @@ export function initScore(pane) {
 
   // 키보드로 페이지 넘김 (블루투스 페이지 터너 호환)
   addEventListener('keydown', e => {
-    if (pane.hidden || !pane.classList.contains('active') || e.target.closest?.('input,textarea,select')) return;
+    if (pane.hidden || !pane.classList.contains('active') || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+    if (document.querySelector('#dlg')?.open) return;
+    // ⌘Z 되돌리기 · ⇧⌘Z / ⌘Y 다시 하기
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.key.toLowerCase() === 'y' || e.shiftKey) redo(); else undo();
+      return;
+    }
+    if (e.key === 'Escape' && pane.classList.contains('score-full')) { e.preventDefault(); toggleFull(false); return; }
     if (e.key === 'PageDown' || e.key === 'ArrowRight') { e.preventDefault(); setPage(st.page + 1); }
     if (e.key === 'PageUp' || e.key === 'ArrowLeft') { e.preventDefault(); setPage(st.page - 1); }
   });
