@@ -87,7 +87,9 @@ export function initStage() {
     // 상대가 "내 목소리가 되돌아와요"를 누름 → 내 마이크가 스피커 소리를 다시 보내는 중이므로 에코 제거를 켬
     if (d.t === 'echo-req') {
       const who = app.peers.get(m.from)?.name || '상대';
+      if (media.daw) app.guardLoopback?.(true);
       if (S.instrumentMode) app.echo.fixMine(`${who}님에게 자기 목소리가 되돌아가서 에코 제거를 켰어요. 헤드폰을 쓰면 원음 모드로 다시 바꿀 수 있어요.`);
+      else if (media.daw) toast(`${who}님에게 에코가 들린대요. Logic 공유 중이에요 — Logic 입력 모니터링으로 내 마이크가 스피커 소리를 다시 담고 있을 수 있어요. 헤드폰을 쓰거나 Logic 공유 입력(BlackHole)에 브라우저 소리가 섞이지 않게 해 주세요.`, { kind: 'warn', timeout: 12000 });
       else toast(`${who}님에게 에코가 들린대요. 이미 에코 제거가 켜져 있어요 — 스피커 볼륨을 줄이거나 헤드폰을 써 주세요.`, { timeout: 9000, kind: 'warn' });
     }
     if (d.t === 'share-req') {

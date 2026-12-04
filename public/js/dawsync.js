@@ -30,7 +30,37 @@ export function initDawSync() {
     setSetting('dawId', id); setSetting('dawDev', id);
     setLive(true);
     toast('Logic 실시간 공유를 켰어요 — 원음 스테레오 · 저지연 10ms 프레임');
+    guardLoopback(true);
+    // 화면 공유가 Mac 소리를 같이 보내고 있으면 끊음 (Logic 소리가 두 번 + 상대 목소리 되돌아감)
+    if (media.screen?.getAudioTracks().length) { app.rtc?.setTrack('screen', null, 'audio'); for (const t of media.screen.getAudioTracks()) t.stop(); }
+    if (S.headphones !== true) toast('스피커로 듣는 중이면: Logic에서 마이크 입력 모니터링을 켜 두면 레슨생 목소리가 마이크로 다시 들어가 되돌아가요. Logic 공유 중엔 헤드폰을 써 주세요.', { kind: 'warn', timeout: 12000 });
   }
+  // ── 에코 방지: 상대 목소리가 BlackHole(=Logic 공유 입력)로 흘러 들어가지 않게 ──
+  // Mac 출력이 'BlackHole 포함 다중 출력 기기'면 브라우저에서 나오는 레슨생 목소리도 BlackHole로 들어가서
+  // Logic 공유 트랙(에코 제거 없음)에 실려 그대로 되돌아가요 → 상대 소리는 실제 스피커·인터페이스로만 내보냄.
+  const LOOP = /blackhole|loopback|soundflower|multi-?output|다중 출력|aggregate|통합|virtual|가상/i;
+  async function guardLoopback(announce) {
+    if (!('setSinkId' in HTMLMediaElement.prototype)) return;
+    try {
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+      const cur = outs.find(d => d.deviceId === (S.outId || 'default')) || outs[0];
+      if (!cur || !LOOP.test(cur.label)) return;
+      const real = outs.filter(d => !['default', 'communications'].includes(d.deviceId) && d.label && !LOOP.test(d.label));
+      // 오디오 인터페이스(헤드폰·모니터가 연결된 곳)를 먼저, 없으면 내장 스피커
+      const safe = real.find(d => !/built-?in|내장|speakers?$|스피커/i.test(d.label)) || real[0];
+      if (!safe) {
+        if (announce) toast(`소리 출력이 '${cur.label}'이라 레슨생 목소리가 Logic 공유로 되돌아갈 수 있어요. Mac 소리 출력을 스피커·인터페이스로 바꿔 주세요.`, { kind: 'warn', timeout: 12000 });
+        return;
+      }
+      setSetting('outId', safe.deviceId);
+      for (const el of document.querySelectorAll('audio.remote-audio')) el.setSinkId?.(safe.deviceId).catch(() => {});
+      app.ctx?.setSinkId?.(safe.deviceId).catch(() => {});
+      toast(`에코 방지: 소리 출력이 '${cur.label}'(BlackHole 포함)이라 레슨생 목소리가 Logic 공유로 되돌아가고 있었어요. 상대 소리는 '${safe.label}'로만 나오게 바꿨어요.`, { timeout: 12000 });
+    } catch {}
+  }
+  app.guardLoopback = guardLoopback;
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (media.daw) guardLoopback(false); });
+
   function stop() { closeDaw(); setLive(false); setSetting('dawId', ''); toast('Logic 공유를 껐어요'); }
   on('local-media', () => { const live = !!media.daw; if (live !== !!app.dawLive) setLive(live); paint(); syncMonitor(); });
 
@@ -132,5 +162,5 @@ export function initDawSync() {
   btn.onclick = () => openPop();
   btn.hidden = false;
   paint();
-  if (media.daw) setLive(true);
+  if (media.daw) { setLive(true); guardLoopback(true); }
 }
