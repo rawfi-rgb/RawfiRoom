@@ -129,12 +129,15 @@ export async function startScreen() {
   if (!screenSupported()) { toast('이 기기 브라우저는 화면 공유를 지원하지 않아요 (iPad Safari 제한). Mac/PC에서 공유해 주세요.', { kind: 'warn', timeout: 6000 }); return; }
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      // 최대 1920×1080: 아이맥 5K 전체 화면을 원본 크기로 보내면 인코더가 못 따라가서 상대 화면이 멈추거나 안 보임
+      video: { frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } },
       // 화면 공유에는 'Mac 전체 소리'를 싣지 않음: 상대 목소리(브라우저에서 나오는 소리)까지 담겨 되돌아가는 에코가 생김.
       // Logic 소리는 Logic 공유(BlackHole)로 따로 보냄. 다른 탭(유튜브 등)의 소리는 그대로 공유 가능.
       audio: media.daw ? false : { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true, suppressLocalAudioPlayback: false },
       systemAudio: 'exclude', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
     });
+    const vt = s.getVideoTracks()[0], vs = vt?.getSettings() || {};
+    if (vs.width > 1920 || vs.height > 1080) await vt.applyConstraints({ width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } }).catch(() => {});
     // 이미 공유 중이면 트랙만 바꿔 끼움 → 재연결 없이 즉시 다른 창/화면으로 전환
     const old = media.screen;
     media.screen = s;

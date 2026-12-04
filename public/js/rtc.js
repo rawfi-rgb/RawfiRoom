@@ -229,7 +229,14 @@ export class RTC {
         e.maxBitrate = kind === 'screen' ? (jam ? 1_500_000 : 8_000_000) : jam ? 600_000 : (app.settings.hd ? 5_000_000 : 2_500_000);
         if (kind === 'cam') { e.scaleResolutionDownBy = jam ? 2 : 1; e.maxFramerate = 30; }
         e.networkPriority = jam ? 'very-low' : 'medium';
-        prm.degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'balanced';
+        if (kind === 'screen') {
+          // 혹시 큰 해상도(5K 전체 화면 등)로 잡혀도 보낼 때는 1080p 이하로 줄임
+          const vs = track.getSettings?.() || {};
+          e.scaleResolutionDownBy = Math.max(1, (vs.width || 0) / 1920, (vs.height || 0) / 1080);
+          e.maxFramerate = 30;
+        }
+        // 창 공유는 글자 선명도 우선, 전체 화면은 움직임이 많아 해상도를 조금 낮춰서라도 끊기지 않게
+        prm.degradationPreference = kind === 'screen' ? (track.getSettings?.().displaySurface === 'monitor' ? 'balanced' : 'maintain-resolution') : 'balanced';
       }
       await s.setParameters(prm);
     } catch (err) { /* 일부 브라우저 미지원 */ }
