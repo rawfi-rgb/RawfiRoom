@@ -5,7 +5,18 @@ import { app, emit, toast } from './util.js';
 export const lowLatAudio = () => !!(app.settings.jamLowLatency || app.dawLive);
 
 // Opus를 스테레오·최대 비트레이트·FEC·DTX 꺼짐으로 설정 (음악용)
+// 영상: 처음부터 높은 화질로 시작 (기본은 낮게 시작해서 10~30초 동안 흐릿함)
+function videoStart(sdp) {
+  const pts = [...sdp.matchAll(/a=rtpmap:(\d+) (VP8|VP9|H264|AV1)\/90000/gi)].map(m => m[1]);
+  for (const pt of pts) {
+    const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+    if (re.test(sdp)) sdp = sdp.replace(re, (all, params) => params.includes('x-google-start-bitrate') ? all : `a=fmtp:${pt} ${params};x-google-start-bitrate=1500`);
+    else sdp = sdp.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*\\r\\n)`), `$1a=fmtp:${pt} x-google-start-bitrate=1500\r\n`);
+  }
+  return sdp;
+}
 export function mungeSdp(sdp, kbps, low = lowLatAudio()) {
+  sdp = videoStart(sdp);
   if (low) sdp = sdp.replace(/a=(max)?ptime:\d+\r\n/g, '');
   const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
   if (!m) return sdp;
@@ -193,6 +204,13 @@ export class RTC {
   addSender(p, kind, track, stream) {
     const s = p.pc.addTrack(track, stream);
     p.senders.set(track.id, { s, kind });
+    // 화면 공유는 VP9 우선 (Logic 글자·파형이 같은 비트레이트에서 훨씬 선명)
+    if (kind === 'screen' && track.kind === 'video') try {
+      const tr = p.pc.getTransceivers().find(t => t.sender === s);
+      const caps = RTCRtpReceiver.getCapabilities?.('video')?.codecs || [];
+      const vp9 = caps.filter(c => /vp9/i.test(c.mimeType));
+      if (tr?.setCodecPreferences && vp9.length) tr.setCodecPreferences([...vp9, ...caps.filter(c => !/vp9/i.test(c.mimeType))]);
+    } catch {}
     this.tune(s, kind);
   }
 
@@ -208,8 +226,8 @@ export class RTC {
         e.priority = 'high'; e.networkPriority = 'high';
       } else {
         const jam = app.settings.jamLowLatency;
-        e.maxBitrate = kind === 'screen' ? (jam ? 1_500_000 : 6_000_000) : jam ? 600_000 : (app.settings.hd ? 3_500_000 : 2_000_000);
-        if (kind === 'cam') e.scaleResolutionDownBy = jam ? 2 : 1;
+        e.maxBitrate = kind === 'screen' ? (jam ? 1_500_000 : 8_000_000) : jam ? 600_000 : (app.settings.hd ? 5_000_000 : 2_500_000);
+        if (kind === 'cam') { e.scaleResolutionDownBy = jam ? 2 : 1; e.maxFramerate = 30; }
         e.networkPriority = jam ? 'very-low' : 'medium';
         prm.degradationPreference = kind === 'screen' ? 'maintain-resolution' : 'balanced';
       }

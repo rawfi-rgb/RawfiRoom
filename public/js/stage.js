@@ -1,5 +1,6 @@
 // 영상 무대: 참가자 카메라·화면공유 타일, 원격 오디오 재생, 하단 컨트롤
 import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead, menu } from './util.js';
+import { LOOKS, beautySupported } from './beauty.js';
 import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState, openMic } from './media.js';
 
 export function initStage() {
@@ -67,6 +68,18 @@ export function initStage() {
         const box = h('div', { class: 'ratio-chips' });
         const paint = () => box.replaceChildren(...RATIOS.map(r => h('button', { class: 'chip' + (S.ratio === r.id ? ' active' : ''), title: r.hint,
           onclick: () => { setRatio(r.id); paint(); } }, r.label.replace(/ /g, ''))));
+        paint(); return box;
+      })() },
+      { sep: true }, { title: '내 영상 보정 (상대에게도 보여요)' },
+      { el: (() => {
+        const box = h('div', { class: 'ratio-chips' });
+        if (!beautySupported()) { box.append(h('p', { class: 'menu-note' }, '이 브라우저는 영상 보정을 지원하지 않아요 (Chrome에서 돼요).')); return box; }
+        const chip = (label, on, fn, title) => h('button', { class: 'chip' + (on ? ' active' : ''), title, onclick: () => { fn(); paint(); } }, label);
+        const paint = () => box.replaceChildren(
+          ...LOOKS.map(l => chip(l.label, S.look === l.id, () => setSetting('look', l.id))),
+          h('span', { class: 'chip-sep' }),
+          chip('자동 밝기', S.autoLight, () => setSetting('autoLight', !S.autoLight), '어두운 방에서 얼굴을 천천히 밝게'),
+          ...[[0, '보정 없음'], [0.25, '피부 약하게'], [0.45, '피부 중간']].map(([v, l]) => chip(l, (+S.smooth || 0) === v, () => setSetting('smooth', v), '값이 클수록 기타 줄·손가락도 부드러워져요')));
         paint(); return box;
       })() },
       ...(app.setStageW && !S.focus ? [{ sep: true }, { title: '영상 영역 크기' },

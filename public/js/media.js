@@ -1,5 +1,6 @@
 // 로컬 장치: 카메라, 마이크(원음 모드), DAW 입력(Logic Pro → BlackHole/Loopback), 화면 공유
 import { app, emit, toast } from './util.js';
+import { enhance, beautySupported } from './beauty.js';
 
 export const media = { cam: null, mic: null, daw: null, screen: null, micOn: true, camOn: true };
 
@@ -14,7 +15,7 @@ function videoConstraints(ignoreId) {
   const S = app.settings;
   return {
     deviceId: !ignoreId && S.camId ? { exact: S.camId } : undefined,
-    width: { ideal: S.hd ? 1920 : 1280 }, height: { ideal: S.hd ? 1080 : 720 }, frameRate: { ideal: 30, max: 60 },
+    width: { ideal: S.hd ? 1920 : 1280 }, height: { ideal: S.hd ? 1080 : 720 }, aspectRatio: { ideal: 16 / 9 }, frameRate: { ideal: 30, max: 60 },
   };
 }
 // 이미 '차단'된 권한은 다시 요청하지 않음 → 브라우저/미리보기 창이 매번 차단 안내를 띄우지 않게
@@ -52,6 +53,7 @@ export async function openCam() {
     if (!denied(e)) try { t = (await gum({ video: videoConstraints(true) })).getVideoTracks()[0]; }
     catch (e2) { toast('카메라를 열 수 없어요: ' + (e2.message || e2.name), { kind: 'warn' }); }
   }
+  if (t && beautySupported()) t = enhance(t); // 밝기·색감·피부 보정 (보기 메뉴에서 조절)
   if (t) t.enabled = media.camOn;
   media.cam = t;
   app.rtc?.setTrack('cam', t, 'video');

@@ -19,11 +19,13 @@
 | `dawsync.js` | Logic 실시간 공유·동시 청취 |
 | `archive.js` · `lessonlog.js` · `course.js` | 수업 기록 저장·백업·레슨 비서 / 수업 타임라인 / 주차(1~4) |
 | `score.js` · `notes.js` · `files.js` · `schedule.js` | 악보 필기 / 가사노트 / 자료함 / 일정·캘린더 |
+| `beauty.js` | 내 영상 보정 (보내는 영상에 밝기·색감·피부 보정) |
 | `quick.js` | 단축키, ⌘K, 단축키 탭 |
 | `tools/setup-mac.sh` | 새 맥 한 줄 설치 + Dock 앱 |
 | `tools/lesson-assistant.gs` | 레슨 비서용 Google 문서 기록 Apps Script (템플릿) |
 
 ## 최근 작업
+- 2026-12-04 화질: 영상 시작 비트레이트 1.5Mbps(처음부터 선명), 카메라 최대 5Mbps·30fps, 화면 공유 8Mbps·VP9 우선. 내 영상 보정(beauty.js: 자연스럽게·화사하게·따뜻하게·흑백, 자동 밝기, 피부 보정) — Chrome 전용, 보기 메뉴
 - 2026-12-04 같이 듣기 음질: 블루투스 이어폰 마이크 대신 다른 마이크 자동 사용(이어폰 통화 음질 방지), 같이 듣기 막대에 '고음질'(마이크 잠깐 놓기) 버튼, iPad·블루투스면 권유
 - 2026-12-04 기본 보기 = Logic 화면과 같이 · 꽉 채우기 · 가장 넓게(80%). 공유 화면이 없으면 사람들 나란히. 오른쪽 탭 패널 최소 400px + 패널 폭 기준 좁은 배치(container query). 같이 듣기 막대는 오른쪽 패널 아래로
 - 2026-12-04 Logic 공유 시 에코 수정: 화면 공유에 Mac 전체 소리 안 실음(systemAudio exclude, Logic 공유 중엔 화면 소리 끔), 소리 출력이 BlackHole 포함 다중 출력이면 상대 소리를 실제 출력(인터페이스 우선)으로 자동 전환, 스피커 사용 시 Logic 입력 모니터링 경고

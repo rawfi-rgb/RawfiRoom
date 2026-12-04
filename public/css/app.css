@@ -870,3 +870,5 @@ body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-v
   .player .player-vol, .player .player-ico { display: none; }
   .player .badge { display: none; }
 }
+
+.ratio-chips .chip-sep { flex-basis: 100%; height: 0; }

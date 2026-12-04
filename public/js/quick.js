@@ -18,6 +18,7 @@ export function initQuick(tabs) {
     { label: '나란히 보기 (레슨생과 같이)', icon: 'viewSide', run: () => app.stage?.setView('side') },
     { label: 'Logic 화면과 같이 보기', icon: 'viewLogic', run: () => app.stage?.setView('logic') },
     { label: '영상 비율 바꾸기 (16:9·4:3·1:1·세로…)', icon: 'ratio', run: () => app.stage?.viewMenu() },
+    { label: '내 영상 보정 (화사하게·따뜻하게·자동 밝기·피부 보정)', icon: 'cam', run: () => app.stage?.viewMenu() },
     { label: '영상 / 탭 크게 전환', key: '⇧F', icon: 'shrink', run: () => $('#btnFocus').click() },
     { label: media.micOn && media.mic ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!(media.micOn && media.mic)) },
     { label: media.camOn && media.cam ? '카메라 끄기' : '카메라 켜기', key: '⇧V', icon: 'cam', run: () => setCamOn(!(media.camOn && media.cam)) },
