@@ -1,5 +1,6 @@
 // 자료함: Logic 바운스(WAV/AIFF), MIDI, 악보 등 원본 파일을 무손실 그대로 주고받기
 import { app, h, icon, fmtBytes, fmtWhen, uid, toast, isTeacher, confirmDialog, emit, canLead } from './util.js';
+import { openRecording } from './recorder.js';
 
 // 내가 올린 파일 원본을 기억해 둠 → 서버가 재시작돼 파일이 지워져도 상대가 요청하면 자동으로 다시 올려줌
 export const sentFiles = new Map();
@@ -151,6 +152,7 @@ export function initFiles(pane) {
           c === 'audio' ? h('button', { class: 'btn sm primary', title: '모든 참가자 기기에서 같은 순간에 재생', onclick: () => app.share?.play(f) }, h('span', { html: icon('listen', 14) }), '같이 듣기') : null,
           c === 'audio' ? h('button', { class: 'icon-btn', title: '나만 미리듣기', html: icon('play', 18), onclick: () => togglePreview(row, f) }) : null,
           /\.(png|jpe?g|gif|webp)$/i.test(f.name) || f.preview ? h('button', { class: 'btn sm', title: '모두에게 띄워 보여주기', onclick: () => app.share?.view({ url: f.preview || f.url, name: f.name, by: app.me.name }, { broadcast: true }) }, h('span', { html: icon('expand', 14) }), '보여주기') : null,
+          f.marks?.length ? h('button', { class: 'btn sm', title: '표시한 순간으로 바로 가며 다시 보기', onclick: () => openRecording(f) }, h('span', { html: icon('play', 14) }), `★ ${f.marks.length}`) : null,
           c === 'doc' && /\.(pdf|png|jpe?g|gif|webp)$/i.test(f.name) ? h('button', { class: 'icon-btn', title: '악보로 열기', html: icon('score', 18), onclick: () => emit('open-score', f) }) : null,
           h('a', { class: 'icon-btn', title: '원본 다운로드', href: f.url + '?dl=1', download: f.name, html: icon('download', 18) }),
           canDel ? h('button', { class: 'icon-btn', title: '삭제', html: icon('trash', 18), onclick: async () => {

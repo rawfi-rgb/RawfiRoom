@@ -127,7 +127,10 @@ export function initShare() {
     if (!anchor || anchor.key !== key) anchor = { key, start: clock.toLocalPerf(p.at), pos: p.pos };
     return anchor;
   }
-  const target = p => { if (!p.playing) return p.pos; const a = anchorFor(p); return a.pos + Math.max(0, performance.now() - a.start) / 1000; };
+  // 구간 반복(A–B)과 느리게 재생: 모두 같은 기준점에서 같은 공식으로 계산 → 기기마다 같은 위치
+  const looping = p => p.b > p.a + 0.2;
+  const wrap = (p, t) => (looping(p) && p.pos < p.b && t >= p.b) ? p.a + ((t - p.b) % (p.b - p.a)) : t;
+  const target = p => { if (!p.playing) return p.pos; const a = anchorFor(p); return wrap(p, a.pos + Math.max(0, performance.now() - a.start) / 1000 * p.rate); };
   let startTimer = null;
   // 새 음원: 먼저 '정지' 상태로 모두에게 알리고, 모두 다 받으면(최대 8초) 동시에 시작
   const ready = new Map(); // url → Set(peer id)
@@ -135,7 +138,7 @@ export function initShare() {
   function play(f, pos = 0) {
     if (f.file && !cache.has(f.url)) cache.set(f.url, URL.createObjectURL(f.file)); // 내 파일은 다시 받지 않음
     clearTimeout(pendingStart?.timer);
-    app.doc.transact(() => { player.set('url', f.url); player.set('name', f.name); player.set('pos', pos); player.set('at', clock.now()); player.set('playing', false); player.set('by', app.me.name); });
+    app.doc.transact(() => { player.set('url', f.url); player.set('name', f.name); player.set('pos', pos); player.set('at', clock.now()); player.set('playing', false); player.set('by', app.me.name); player.set('a', 0); player.set('b', 0); player.set('rate', 1); });
     const go = () => { if (pendingStart?.url !== f.url) return; clearTimeout(pendingStart.timer); pendingStart = null; if (P().url === f.url) setState(true, pos); };
     pendingStart = { url: f.url, go, timer: setTimeout(go, 8000) };
     checkReady();
@@ -153,17 +156,43 @@ export function initShare() {
     ready.get(m.d.url).add(m.from);
     checkReady();
   });
-  const P = () => ({ url: player.get('url'), name: player.get('name'), pos: player.get('pos') || 0, at: player.get('at') || 0, playing: !!player.get('playing'), by: player.get('by') });
-  function setState(playing, pos) { app.doc.transact(() => { player.set('pos', pos); player.set('at', clock.now() + (playing ? 400 : 0)); player.set('playing', playing); }); }
+  const P = () => ({ url: player.get('url'), name: player.get('name'), pos: player.get('pos') || 0, at: player.get('at') || 0, playing: !!player.get('playing'), by: player.get('by'),
+    rate: Math.max(0.5, Math.min(1, +player.get('rate') || 1)), a: +player.get('a') || 0, b: +player.get('b') || 0 });
+  function setState(playing, pos, extra = {}) { app.doc.transact(() => { for (const [k, v] of Object.entries(extra)) player.set(k, v); player.set('pos', pos); player.set('at', clock.now() + (playing ? 400 : 0)); player.set('playing', playing); }); }
+  const nowPos = () => { const p = P(); return p.playing ? target(p) : (audio.ended ? 0 : audio.currentTime || p.pos); };
 
   const bar = h('div', { class: 'player', hidden: true });
   const nameEl = h('b', { class: 'player-name' });
-  const playBtn = h('button', { class: 'round-btn sm', onclick: () => { const p = P(); setState(!p.playing, p.playing ? audio.currentTime : (audio.ended ? 0 : audio.currentTime)); } });
+  const playBtn = h('button', { class: 'round-btn sm', onclick: () => { const p = P(); let pos = nowPos(); if (!p.playing && looping(p) && (pos < p.a || pos >= p.b)) pos = p.a; setState(!p.playing, pos); } });
   const seek = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: 0, class: 'player-seek' });
   let seeking = false;
   seek.addEventListener('input', () => { seeking = true; timeEl.textContent = fmt(seek.value * (audio.duration || 0)) + ' / ' + fmt(audio.duration); });
   seek.addEventListener('change', () => { seeking = false; const p = P(); setState(p.playing, seek.value * (audio.duration || 0)); });
   const timeEl = h('span', { class: 'muted small player-time' }, '0:00');
+  const band = h('i', { class: 'player-loop', hidden: true });
+  const seekWrap = h('div', { class: 'player-seekwrap' }, band, seek);
+  // ── 연습 도구: 속도 · A–B 구간 반복 ──
+  const RATES = [0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1];
+  const rateSel = h('select', { class: 'player-rate', title: '모두 같이 느리게 듣기 (음 높이는 그대로)', onchange: () => setRate(+rateSel.value) },
+    ...RATES.map(r => h('option', { value: r }, r === 1 ? '1×' : `${r}×`)));
+  function setRate(r) { const p = P(); setState(p.playing, nowPos(), { rate: r }); toast(r === 1 ? '원래 속도로 들어요' : `모두 ${Math.round(r * 100)}% 속도로 들어요 (음 높이 그대로)`, { timeout: 1800 }); }
+  const aBtn = h('button', { class: 'btn sm ab-btn', title: '구간 시작점 (A) — 지금 위치', onclick: () => setPoint('a') }, 'A');
+  const bBtn = h('button', { class: 'btn sm ab-btn', title: '구간 끝점 (B) — 지금 위치, 찍으면 A~B 반복', onclick: () => setPoint('b') }, 'B');
+  const loopBtn = h('button', { class: 'icon-btn sm ab-clear', title: '구간 반복 끄기', html: icon('x', 14), onclick: () => clearLoop() });
+  function setPoint(k) {
+    const p = P(), t = nowPos();
+    let a = k === 'a' ? t : p.a, b = k === 'b' ? t : p.b;
+    if (k === 'a' && b && b <= a + 0.2) b = 0; // A를 B 뒤로 옮기면 B는 다시 찍기
+    if (k === 'b' && b < a) [a, b] = [b, a];
+    if (k === 'b' && b <= a + 0.2) return toast('B는 A보다 조금 뒤에서 찍어 주세요');
+    const on = b > a + 0.2;
+    // 반복을 켜는 순간: 재생 중이면 A부터 다시 (모두 같이)
+    setState(p.playing, on && k === 'b' ? a : t, { a, b });
+    if (on) toast(`${fmt(a)} ~ ${fmt(b)} 구간을 모두 같이 반복해요`, { timeout: 2200 });
+    else toast(`A = ${fmt(a)} · 이제 끝나는 곳에서 B를 누르세요`, { timeout: 2200 });
+  }
+  function clearLoop() { const p = P(); setState(p.playing, nowPos(), { a: 0, b: 0 }); }
+  const practice = h('div', { class: 'player-practice' }, rateSel, aBtn, bBtn, loopBtn);
   const volIn = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, class: 'player-vol', title: '내 볼륨', oninput: () => { audio.volume = +volIn.value; } });
   // ── 고음질로 듣기: 마이크를 잠깐 완전히 놓아 줌 ──
   // 블루투스 이어폰·iPhone/iPad는 마이크가 켜져 있는 동안 '통화 음질'(모노·좁은 대역)로 재생해서 음원이 나쁘게 들려요.
@@ -194,7 +223,7 @@ export function initShare() {
     if (ios || bt) toast(ios ? 'iPad·iPhone은 마이크가 켜져 있으면 음원이 통화 음질로 들려요.' : '블루투스 이어폰 마이크가 켜져 있어서 음원이 통화 음질로 들려요.', { timeout: 12000, actions: [{ label: '고음질로 듣기', fn: () => setHQ(true) }] });
   }
   const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });
-  bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seek, timeEl)), playBtn, volIn,
+  bar.append(h('span', { class: 'player-ico', html: icon('wave', 18) }), h('div', { class: 'player-main' }, h('div', { class: 'row tight' }, nameEl, h('span', { class: 'badge ok' }, '같이 듣기')), h('div', { class: 'row tight' }, seekWrap, timeEl), practice), playBtn, volIn,
     h('a', { class: 'icon-btn sm', title: '원본 다운로드', html: icon('download', 16), onclick: () => { const p = P(); if (p.url) saveUrl(p.url, p.name); } }), hqBtn, closeBtn);
   ($('.panel') || $('#room')).append(bar); // 오른쪽 탭 패널 아래에 붙여서 영상·컨트롤을 가리지 않게
 
@@ -248,6 +277,7 @@ export function initShare() {
       });
       return;
     }
+    paintPractice(p);
     playBtn.innerHTML = icon(p.playing ? 'stop' : 'play', 16);
     playBtn.title = p.playing ? '모두 정지' : '모두 재생';
     clearTimeout(startTimer);
@@ -264,6 +294,26 @@ export function initShare() {
       if (audio.paused) audio.play().catch(blocked);
     }
   }
+  function paintPractice(p) {
+    audio.preservesPitch = true;
+    if (Math.abs(audio.playbackRate - p.rate) > 0.001) audio.playbackRate = p.rate;
+    rateSel.value = String(RATES.reduce((x, y) => Math.abs(y - p.rate) < Math.abs(x - p.rate) ? y : x));
+    rateSel.classList.toggle('active', p.rate < 1);
+    const on = looping(p), d = audio.duration || 0;
+    aBtn.classList.toggle('active', p.a > 0 || on); bBtn.classList.toggle('active', on);
+    aBtn.textContent = p.a > 0 || on ? `A ${fmt(p.a)}` : 'A';
+    bBtn.textContent = on ? `B ${fmt(p.b)}` : 'B';
+    loopBtn.hidden = !(on || p.a > 0);
+    bar.classList.toggle('looping', on);
+    band.hidden = !(d && (on || p.a > 0));
+    if (d) { band.style.left = `${p.a / d * 100}%`; band.style.width = on ? `${(p.b - p.a) / d * 100}%` : '2px'; }
+  }
+  // 구간 끝(B)에 닿으면 A로 (기기마다 같은 공식이라 따로 맞추지 않아도 같이 돌아감)
+  setInterval(() => {
+    const p = P();
+    if (!p.url || !p.playing || audio.paused || !looping(p) || p.pos >= p.b) return;
+    if (audio.currentTime >= p.b - 0.03) { try { audio.currentTime = target(p); } catch {} }
+  }, 20);
   function blocked() { toast('같이 듣기 소리를 켜려면 눌러주세요', { timeout: 0, actions: [{ label: '소리 켜기', fn: () => { app.ctx?.resume(); audio.play().catch(() => {}); } }] }); }
   // 기기마다 재생 위치가 벌어지지 않게 계속 맞춤
   // 속도는 건드리지 않음. 시작 때 맞춘 뒤 0.3초 넘게 벌어졌을 때만(20초에 한 번까지) 한 번 다시 맞춤
@@ -272,7 +322,8 @@ export function initShare() {
     const p = P();
     if (!p.url || !p.playing || audio.paused || !audio.duration || audio.seeking || audio.readyState < 3) return;
     if (performance.now() - lastJump < 20000) return;
-    if (Math.abs(audio.currentTime - target(p)) < 0.3) return;
+    if (Math.abs(audio.currentTime - target(p)) < 0.3 * p.rate + 0.05) return;
+    if (looping(p) && Math.abs(audio.currentTime - p.a) < 0.4) return; // 막 A로 돌아간 순간은 건너뜀
     anchor = null; // 그동안 더 정확해진 시계로 기준점을 다시 잡음
     const want = target(p);
     if (want < audio.duration) { lastJump = performance.now(); audio.currentTime = want; }
@@ -282,7 +333,11 @@ export function initShare() {
     seek.value = audio.currentTime / audio.duration;
     timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(audio.duration)}`;
   });
-  audio.addEventListener('ended', () => { const p = P(); if (p.playing && p.by === app.me.name) setState(false, 0); });
+  audio.addEventListener('ended', () => {
+    const p = P();
+    if (p.playing && looping(p) && p.pos < p.b) { try { audio.currentTime = target(p); } catch {} audio.play().catch(() => {}); return; }
+    if (p.playing && p.by === app.me.name) setState(false, 0);
+  });
   player.observe(e => {
     sync();
     if (!e.transaction.local && player.get('url') && e.keysChanged.has('url')) toast(`${player.get('by') || '상대'}님이 음원을 틀었어요: ${player.get('name')}`, { timeout: 3500 });

@@ -433,11 +433,13 @@ export function initArchive() {
   let t1 = null;
   app.doc.on('update', () => { if (!auto()) return; clearTimeout(t1); t1 = setTimeout(() => saveAll({ quiet: true }), 20000); });
   app.doc.getArray('files').observe(() => { if (auto()) setTimeout(() => saveAll({ quiet: true }), 1500); });
-  on('recording-done', async ({ blob, name }) => {
+  on('recording-done', async ({ blob, name, marks }) => {
     const rec = { blob, name, saved: false };
     localRecs.push(rec);
     if (!auto()) return;
-    try { await writeFile(['녹화', safe(name)], blob); rec.saved = true; toast(`✓ 녹화 파일을 '${dir.name}/RawfiRoom' 폴더에 저장했어요`); }
+    try {
+      await writeFile(['녹화', safe(name)], blob); rec.saved = true;
+      if (marks?.length) await writeFile(['녹화', safe(name.replace(/\.[^.]+$/, '') + ' 표시한 순간.txt')], new Blob([marks.map(m => `${Math.floor(m.sec / 60)}:${String(Math.floor(m.sec % 60)).padStart(2, '0')}  ${m.text}`).join('\n') + '\n'], { type: 'text/plain' })); toast(`✓ 녹화 파일을 '${dir.name}/RawfiRoom' 폴더에 저장했어요`); }
     catch (e) { toast('녹화 자동 저장 실패: ' + e.message, { kind: 'warn' }); }
   });
   const track = () => { for (const p of app.peers.values()) seen.set(p.id, p.name); if (app.me?.name) seen.set('me', app.me.name); };

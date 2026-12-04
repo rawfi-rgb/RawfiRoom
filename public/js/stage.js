@@ -1,6 +1,7 @@
 // 영상 무대: 참가자 카메라·화면공유 타일, 원격 오디오 재생, 하단 컨트롤
 import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead, menu } from './util.js';
 import { LOOKS, beautySupported } from './beauty.js';
+import { screenLayer } from './pointer.js';
 import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState, openMic } from './media.js';
 
 export function initStage() {
@@ -197,6 +198,7 @@ export function initStage() {
       mainEl.replaceChildren(tileFor(pick, true));
       strip.replaceChildren(...items.filter(i => i !== pick).map(i => tileFor(i, false)));
     }
+    app.pointer?.prune(new Set(items.filter(i => i.screen).map(i => i.local ? app.me.id : i.key.split(':')[0])));
     for (const t of tiles.values()) if (t.v.srcObject && t.v.paused) t.v.play().catch(() => {});
     stageEl.classList.toggle('has-strip', strip.children.length > 0);
     renderControls();
@@ -217,6 +219,7 @@ export function initStage() {
     t.el.classList.toggle('mirror', !!it.mirror);
     t.el.classList.toggle('screen', !!it.screen);
     t.el.classList.toggle('pinned', pinned === it.key);
+    if (it.screen) screenLayer(t.el, t.v, it.local ? app.me.id : it.key.split(':')[0]); // 공유 화면 위 가리키기·표시하기
     t.el.querySelector('.avatar').textContent = (it.name || '?').trim().charAt(0);
     t.el.querySelector('.tile-label').replaceChildren(...[
       it.micOff ? h('span', { class: 'lbl-ico warn', html: icon('micOff', 14) }) : null,

@@ -8,6 +8,7 @@ import { Synth } from './synth.js';
 import { MidiIO } from './midi.js';
 import { initClock } from './clock.js';
 import { initStage } from './stage.js';
+import { initPointer } from './pointer.js';
 import { initInstruments } from './instruments.js';
 import { initJam } from './jam.js';
 import { initScore } from './score.js';
@@ -382,6 +383,7 @@ async function join(roomId, name, hostKey, wantMode) {
   buildTabs();
   initClock();
   initRecorder();
+  initPointer();
   initStage();
   initInstruments(pane('inst'));
   initJam(pane('jam'));

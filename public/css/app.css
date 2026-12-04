@@ -884,3 +884,35 @@ body.score-full-on .panel { container-type: normal; }
 .vi-guide { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
 .vi-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .vi-steps li.ok b { color: var(--good, #3ecf8e); }
+
+/* 같이 듣기: 느리게 · A–B 구간 반복 */
+.player-seekwrap { position: relative; flex: 1; min-width: 60px; display: flex; align-items: center; }
+.player-seekwrap .player-seek { width: 100%; position: relative; z-index: 1; }
+.player-loop { position: absolute; top: 50%; height: 10px; transform: translateY(-50%); border-radius: 4px; background: rgba(255,59,78,.32); border: 1px solid rgba(255,59,78,.75); pointer-events: none; min-width: 2px; }
+.player-practice { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.player-rate { height: 26px; padding: 0 6px; border-radius: 8px; background: var(--panel3); color: inherit; border: 1px solid var(--line2); font: inherit; font-size: 12px; font-family: var(--num); cursor: pointer; }
+.player-rate.active { border-color: var(--accent); color: #fff; background: var(--accent-soft); }
+.player .ab-btn { height: 26px; padding: 0 8px; font-size: 12px; font-family: var(--num); white-space: nowrap; }
+.player .ab-btn.active { border-color: var(--accent); background: var(--accent-soft); color: #fff; }
+.player.looping { border-color: var(--accent); }
+.player .ab-clear { width: 24px; height: 24px; }
+
+/* 공유 화면 위 가리키기·표시하기 */
+.tile .scr-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+.tile.scr-drawing .scr-ink { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.tile.scr-drawing[data-scr-mode="ptr"] .scr-ink { cursor: none; }
+.tile .scr-tools { position: absolute; top: 8px; right: 8px; z-index: 4; display: none; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(12,12,15,.72); border: 1px solid var(--line2); backdrop-filter: blur(6px); }
+.tile.main .scr-tools { display: flex; opacity: .55; transition: opacity .15s; }
+.tile.main:hover .scr-tools, .tile.scr-drawing .scr-tools { opacity: 1; }
+.scr-tool { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; background: transparent; color: var(--text); }
+.scr-tool:hover { background: var(--panel3); }
+.scr-tool.active { background: var(--accent); color: #fff; }
+.tile.scr-drawing { box-shadow: 0 0 0 2px var(--accent) inset; }
+
+/* 이 순간 표시 */
+.mark-pop { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 6px; width: min(300px, calc(100vw - 40px)); }
+.mark-btn.flash { color: #fff; background: var(--accent); border-color: var(--accent); }
+.rec-marks { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-height: 220px; overflow: auto; }
+.rec-mark { display: flex; gap: 10px; align-items: center; text-align: left; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2, transparent); color: var(--text); }
+.rec-mark:hover { border-color: var(--accent); }
+.rec-mark b { color: var(--accent); font-family: var(--num); min-width: 42px; }

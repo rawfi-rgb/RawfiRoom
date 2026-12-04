@@ -101,6 +101,12 @@ export class RTC {
     p.fast.onmessage = p.dc.onmessage;
 
     pc.onnegotiationneeded = async () => {
+      // 처음 연결은 한쪽(impolite)만 먼저 제안: 둘이 동시에 제안하면(화면 공유 중 상대가 들어올 때 등)
+      // Chrome이 되감기 후 데이터채널(SCTP)을 못 열고 연결이 멈춤. 상대 제안이 1.5초 안에 안 오면 그때 내가 제안.
+      if (p.polite && !pc.remoteDescription) {
+        await new Promise(r => setTimeout(r, 1500));
+        if (pc.remoteDescription || pc.signalingState !== 'stable' || pc.connectionState === 'closed') return;
+      }
       try {
         p.makingOffer = true;
         const offer = await pc.createOffer();
@@ -161,7 +167,21 @@ export class RTC {
       } else if (data.cand) {
         try { await pc.addIceCandidate(data.cand); } catch (e) { if (!p.ignoreOffer) console.warn(e); }
       }
-    } catch (e) { console.warn('signal', e); }
+    } catch (e) {
+      console.warn('signal', e);
+      // 첫 연결에서 응답을 못 만들면(그래도 동시 제안이 꼬이면) 이 연결을 새로 만들어 다시 시작
+      if (data.desc?.type === 'offer' && !p.healed && pc.connectionState === 'new') {
+        p.healed = true;
+        this.removePeer(from);
+        const q = this.addPeer(from); q.healed = true; q.boot = p.boot;
+        try {
+          await q.pc.setRemoteDescription(data.desc);
+          const ans = await q.pc.createAnswer();
+          await q.pc.setLocalDescription({ type: 'answer', sdp: mungeSdp(ans.sdp, this.audioKbps) });
+          this.sig(from, { desc: q.pc.localDescription });
+        } catch (e2) { console.warn('signal retry', e2); }
+      }
+    }
   }
 
   onTrack(p, e) {

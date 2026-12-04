@@ -19,6 +19,9 @@ export function initQuick(tabs) {
     { label: 'Logic 화면과 같이 보기', icon: 'viewLogic', run: () => app.stage?.setView('logic') },
     { label: '영상 비율 바꾸기 (16:9·4:3·1:1·세로…)', icon: 'ratio', run: () => app.stage?.viewMenu() },
     { label: '내 영상 보정 (화사하게·따뜻하게·자동 밝기·피부 보정)', icon: 'cam', run: () => app.stage?.viewMenu() },
+    { label: '공유 화면에 가리키기 (모두에게 빨간 점)', key: '⇧P', icon: 'pointer', run: () => app.pointer?.toggle('ptr') },
+    { label: '공유 화면에 표시하기 (잠깐 그리기)', key: '⇧D', icon: 'pen', run: () => app.pointer?.toggle('pen') },
+    { label: '이 순간 표시 (수업 기록·녹화에 메모)', key: '⇧B', icon: 'note', run: () => app.mark?.() },
     { label: '영상 / 탭 크게 전환', key: '⇧F', icon: 'shrink', run: () => $('#btnFocus').click() },
     { label: media.micOn && media.mic ? '마이크 끄기' : '마이크 켜기', key: '⇧M', icon: 'mic', run: () => setMicOn(!(media.micOn && media.mic)) },
     { label: media.camOn && media.cam ? '카메라 끄기' : '카메라 켜기', key: '⇧V', icon: 'cam', run: () => setCamOn(!(media.camOn && media.cam)) },
@@ -51,7 +54,7 @@ export function initQuick(tabs) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || typing(e)) return;
     if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) { const t = tabs[+e.code.slice(5) - 1]; if (t) app.showTab(t.id); return; }
     if (!e.shiftKey) return;
-    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!(media.micOn && media.mic)), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro, KeyL: () => app.stage?.cycleView() };
+    const map = { KeyS: () => app.stage?.cycle(), KeyF: () => $('#btnFocus').click(), KeyM: () => setMicOn(!(media.micOn && media.mic)), KeyV: () => setCamOn(!(media.camOn && media.cam)), KeyK: toggleMetro, KeyL: () => app.stage?.cycleView(), KeyP: () => app.pointer?.toggle('ptr'), KeyD: () => app.pointer?.toggle('pen'), KeyB: () => app.mark?.() };
     if (map[e.code]) { e.preventDefault(); e.stopImmediatePropagation(); map[e.code](); }
   });
 
@@ -114,11 +117,14 @@ export function initKeysTab(pane, tabs) {
       row(k('⇧S'), '큰 화면 바꾸기 (사람 ↔ 공유 화면)'),
       row(k('⇧F'), '영상 크게 ↔ 탭 크게'),
       row(k('⇧L'), '보기 방식 바꾸기 (큰 화면 → 나란히 → Logic 화면과 같이) · 비율은 영상 아래 보기 버튼'),
-      row(k('Esc'), '창·메뉴 닫기')),
+      row(k('⇧P'), '공유 화면에 가리키기 (내 마우스가 모두에게 빨간 점으로)'),
+      row(k('⇧D'), '공유 화면에 표시하기 (그린 선은 몇 초 뒤 사라짐)'),
+      row(k('Esc'), '창·메뉴 닫기 · 가리키기/표시하기 끄기')),
     sec('수업 진행',
       row(k('⇧K'), '공유 메트로놈 시작/정지 (모두에게)'),
       row(k('⇧M'), '마이크 켜기/끄기'),
       row(k('⇧V'), '카메라 켜기/끄기'),
+      row(k('⇧B'), '이 순간 표시 — 메모가 수업 기록과 녹화 시간에 남아요'),
       row(k('⌘V'), '스크린샷·사진 붙여넣기 → 바로 공유'),
       row(h('span', { class: 'muted small' }, '끌어다 놓기'), '파일을 화면 아무 곳에 놓으면 바로 공유 (사진 즉시 표시, 음원 같이 듣기, PDF 악보)')),
     sec('악보',

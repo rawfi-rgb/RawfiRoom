@@ -119,7 +119,7 @@ export function initRecorder() {
   async function start(kind, layout = 'auto') {
     if (ctx.state !== 'running') await ctx.resume();
     const mix = buildMix();
-    rec = { kind, mix, t0: performance.now(), chunks: [], bytes: 0 };
+    rec = { kind, mix, t0: performance.now(), chunks: [], bytes: 0, marks: [] };
     rewire();
     try {
       if (kind === 'video') {
@@ -175,10 +175,12 @@ export function initRecorder() {
     paint();
     const d = new Date(), p2 = n => String(n).padStart(2, '0');
     const name = `RawfiRoom-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.${ext}`;
-    if (silent) emit('recording-done', { blob, name }); else finished(blob, name, dur);
+    if (silent) emit('recording-done', { blob, name, marks: r.marks }); else finished(blob, name, dur, r.marks);
     return { blob, name };
   }
-  app.recorder = { recording: () => !!rec, stop };
+  // 순간 표시: 녹화 중이면 녹화 시간과 함께 남겨 둠 → 녹화 완료 창·자료함에서 그 지점으로 바로 이동
+  const mark = text => { if (!rec) return null; const m = { sec: (performance.now() - rec.t0) / 1000, text }; rec.marks.push(m); return m; };
+  app.recorder = { recording: () => !!rec, stop, mark };
 
   function wav(chunks, sr) {
     const len = chunks.reduce((s, c) => s + c.length, 0) * 2;
@@ -190,18 +192,20 @@ export function initRecorder() {
     return new Blob([buf, ...chunks], { type: 'audio/wav' });
   }
 
-  function finished(blob, name, dur) {
-    emit('recording-done', { blob, name }); // 수업 기록 폴더가 연결돼 있으면 자동 저장
+  function finished(blob, name, dur, marks = []) {
+    emit('recording-done', { blob, name, marks }); // 수업 기록 폴더가 연결돼 있으면 자동 저장
     const dlg = $('#dlg');
+    const pv = blob.type.startsWith('video') ? h('video', { class: 'rec-preview', controls: true, src: URL.createObjectURL(blob), playsInline: true }) : h('audio', { controls: true, src: URL.createObjectURL(blob), style: 'width:100%' });
     const upBtn = h('button', { class: 'btn', onclick: async () => {
       upBtn.disabled = true; upBtn.textContent = '올리는 중…';
-      try { addFileRecord(await uploadFile(new File([blob], name, { type: blob.type }))); toast('자료함에 올렸어요 — 상대도 받을 수 있어요'); dlg.close(); }
+      try { addFileRecord(await uploadFile(new File([blob], name, { type: blob.type })), marks.length ? { marks } : {}); toast('자료함에 올렸어요 — 상대도 받을 수 있어요'); dlg.close(); }
       catch (e) { toast('업로드 실패: ' + e.message, { kind: 'warn' }); upBtn.disabled = false; upBtn.textContent = '자료함에 올리기'; }
     } }, '자료함에 올리기');
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
       h('h3', {}, '녹화 완료'),
       h('p', { class: 'muted small' }, `${name} · ${Math.floor(dur / 60)}분 ${Math.round(dur % 60)}초 · ${fmtBytes(blob.size)}`),
-      blob.type.startsWith('video') ? h('video', { class: 'rec-preview', controls: true, src: URL.createObjectURL(blob), playsInline: true }) : h('audio', { controls: true, src: URL.createObjectURL(blob), style: 'width:100%' }),
+      pv,
+      marksList(pv, marks),
       h('div', { class: 'dlg-actions' },
         h('button', { class: 'btn', onclick: () => dlg.close() }, '닫기'), upBtn,
         h('button', { class: 'btn primary', onclick: () => download(name, blob) }, h('span', { html: icon('download', 16) }), '다운로드'))));
@@ -251,4 +255,23 @@ export function initRecorder() {
   app.net.on('peer-leave', m => { remoteRec.delete(m.id); paint(); });
   addEventListener('beforeunload', e => { if (rec) { e.preventDefault(); e.returnValue = ''; } });
   paint();
+}
+
+// 녹화 속 표시한 순간 목록 (누르면 그 지점으로)
+const mmss = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+export function marksList(mediaEl, marks = []) {
+  if (!marks?.length) return null;
+  return h('div', { class: 'rec-marks' },
+    h('div', { class: 'muted small' }, `표시한 순간 ${marks.length}개 — 누르면 그 지점부터 재생`),
+    ...marks.map(m => h('button', { class: 'rec-mark', onclick: () => { mediaEl.currentTime = Math.max(0, m.sec - 3); mediaEl.play().catch(() => {}); } },
+      h('b', {}, mmss(m.sec)), h('span', {}, m.text))));
+}
+// 자료함 등에서 녹화 파일을 표시한 순간과 함께 열기
+export function openRecording(f) {
+  const dlg = $('#dlg');
+  const video = /\.(mp4|webm|mov|m4v)$/i.test(f.name);
+  const el = video ? h('video', { class: 'rec-preview', controls: true, src: f.url, playsInline: true }) : h('audio', { controls: true, src: f.url, style: 'width:100%' });
+  dlg.replaceChildren(h('div', { class: 'dlg-body' }, h('h3', {}, f.name), el, marksList(el, f.marks),
+    h('div', { class: 'dlg-actions' }, h('button', { class: 'btn', onclick: () => { el.pause(); dlg.close(); } }, '닫기'))));
+  dlg.showModal();
 }
