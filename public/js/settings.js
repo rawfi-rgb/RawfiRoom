@@ -1,6 +1,6 @@
 // 설정 탭: 오디오·비디오 장치, 음질, 출력, 연결 상태, Logic Pro 연결 가이드 (모두 접이식 폴더)
 import { app, h, icon, on, setSetting, peerName } from './util.js';
-import { media, listDevices, openMic, openCam, openDaw, makeMeter } from './media.js';
+import { media, listDevices, openMic, openCam, openDaw, makeMeter, makeStereoMeter, setMicGain, refreshMicChain } from './media.js';
 
 export function initSettings(pane) {
   const S = app.settings;
@@ -18,6 +18,16 @@ export function initSettings(pane) {
   const outSel = h('select', { class: 'select', onchange: () => { setSetting('outId', outSel.value); applySink(); } });
   const kbpsSel = h('select', { class: 'select', onchange: () => { setSetting('audioKbps', +kbpsSel.value); app.rtc.setAudioKbps(+kbpsSel.value); } },
     ...[[510, '최고 (510kbps 스테레오) — 음악 레슨 권장'], [320, '높음 (320kbps)'], [192, '보통 (192kbps) — 느린 회선'], [96, '절약 (96kbps)']].map(([v, l]) => h('option', { value: v, selected: v === S.audioKbps }, l)));
+  // 입력 채널·게인 (오디오 인터페이스의 입력 1에만 마이크가 있을 때 작게·한쪽으로만 가는 문제)
+  const CH = [['both', '그대로 (입력 1·2 스테레오)'], ['L', '입력 1만 → 양쪽으로'], ['R', '입력 2만 → 양쪽으로'], ['sum', '입력 1+2 합쳐서 → 양쪽으로 (마이크 2개)']];
+  const chSel = h('select', { class: 'select', onchange: () => { setSetting('micCh', chSel.value); refreshMicChain(); } },
+    ...CH.map(([v, l]) => h('option', { value: v, selected: v === (S.micCh || 'both') }, l)));
+  const gainOut = h('span', { class: 'muted small gain-out' });
+  const gainIn = h('input', { type: 'range', min: 0, max: 24, step: 1, value: S.micGain || 0, oninput: e => { setSetting('micGain', +e.target.value); setMicGain(+e.target.value); paintGain(); } });
+  const paintGain = () => { gainOut.textContent = (S.micGain || 0) ? `+${S.micGain} dB` : '0 dB (그대로)'; };
+  paintGain();
+  on('setting', ({ k, v }) => { if (k === 'micCh') chSel.value = v; if (k === 'micGain') { gainIn.value = v; paintGain(); } });
+  const chHint = h('div', { class: 'ch-hint', hidden: true });
   const micMeter = h('div', { class: 'meter' }, h('i')), dawMeter = h('div', { class: 'meter' }, h('i'));
   const stats = h('div', { class: 'stats' }, h('p', { class: 'muted small' }, '상대와 연결되면 실시간 지연·음질 정보가 표시돼요.'));
 
@@ -49,7 +59,10 @@ export function initSettings(pane) {
 
   pane.append(h('div', { class: 'pane-scroll' },
     sec('오디오 입력', true,
-      field('마이크 / 오디오 인터페이스 (목소리·기타)', micSel), micMeter,
+      field('마이크 / 오디오 인터페이스 (목소리·기타)', micSel), micMeter, chHint,
+      field('입력 채널', chSel, 'Apollo 같은 인터페이스의 입력 1에만 마이크가 꽂혀 있으면 "입력 1만"을 고르세요. 한쪽 귀로만 들리거나 절반 크기로 가는 문제가 없어져요. 에코 제거가 켜져 있으면(원음 모드 꺼짐) 브라우저가 입력 1만 받아요.'),
+      h('label', { class: 'field' }, h('span', { class: 'field-label' }, '입력 게인'), h('div', { class: 'row tight' }, gainIn, gainOut),
+        h('span', { class: 'muted small' }, '인터페이스 프리앰프 게인을 먼저 올리는 게 가장 좋아요. 그래도 작을 때만 여기서 키우세요 (넘치면 자동으로 눌러 줘요).')),
       toggle('악기 원음 모드 (헤드폰 전용)', 'instrumentMode', '에코 제거·잡음 제거·자동 음량을 꺼서 기타·노래를 원음 그대로 보내요. 스피커로 들으면 상대에게 자기 목소리가 1초쯤 뒤 되돌아가요 — 반드시 헤드폰을 쓰세요.', on => { setSetting('headphones', on); openMic(); }),
       h('div', { class: 'row tight wrap' },
         h('button', { class: 'btn sm', onclick: () => app.echo?.fixMine() }, '상대가 에코가 들린대요 → 내 에코 제거 켜기'),
@@ -95,18 +108,41 @@ export function initSettings(pane) {
   }
 
   // 미터
-  let meters = null, raf = 0;
+  let meters = null, raf = 0, hold = [0, 0];
   function startMeters() {
     stopMeters();
-    meters = { mic: makeMeter(media.mic), daw: makeMeter(media.daw) };
+    meters = { mic: makeMeter(media.mic), daw: makeMeter(media.daw), lr: makeStereoMeter(media.micRaw) };
+    hold = [0, 0];
+    let n = 0;
     const loop = () => {
-      micMeter.firstChild.style.width = Math.min(100, meters.mic() * 140) + '%';
+      const m = meters.mic();
+      micMeter.firstChild.style.width = Math.min(100, m * 140) + '%';
+      micMeter.classList.toggle('clip', m > 0.98);
+      // 입력 1·2 중 한쪽에만 소리가 있는지 살펴서 안내
+      const [l, r] = meters.lr();
+      hold[0] = Math.max(l, hold[0] * 0.995); hold[1] = Math.max(r, hold[1] * 0.995);
+      if (++n % 15 === 0) paintHint();
       dawMeter.firstChild.style.width = Math.min(100, meters.daw() * 140) + '%';
       raf = requestAnimationFrame(loop);
     };
     loop();
   }
-  function stopMeters() { cancelAnimationFrame(raf); meters?.mic.dispose?.(); meters?.daw.dispose?.(); meters = null; }
+  function paintHint() {
+    const [l, r] = hold, ch = S.micCh || 'both', lo = 0.02;
+    let msg = null, fix = null;
+    if (Math.max(l, r) < lo) msg = null; // 조용할 땐 판단하지 않음
+    else if (ch === 'both' && l > lo && r < l * 0.08) { msg = '입력 1에만 소리가 있어요. 이대로면 상대에게 절반 크기로, 또는 한쪽 귀로만 들려요.'; fix = 'L'; }
+    else if (ch === 'both' && r > lo && l < r * 0.08) { msg = '입력 2에만 소리가 있어요. 이대로면 상대에게 절반 크기로, 또는 한쪽 귀로만 들려요.'; fix = 'R'; }
+    else if (ch === 'L' && l < lo && r > lo) { msg = '입력 1에는 소리가 없고 입력 2에만 있어요.'; fix = 'R'; }
+    else if (ch === 'R' && r < lo && l > lo) { msg = '입력 2에는 소리가 없고 입력 1에만 있어요.'; fix = 'L'; }
+    const key = msg + fix;
+    if (chHint.dataset.key === key) return;
+    chHint.dataset.key = key;
+    chHint.hidden = !msg;
+    if (!msg) return;
+    chHint.replaceChildren(h('span', {}, msg), h('button', { class: 'btn sm primary', onclick: () => { setSetting('micCh', fix); refreshMicChain(); hold = [0, 0]; } }, fix === 'L' ? '입력 1만 쓰기' : '입력 2만 쓰기'));
+  }
+  function stopMeters() { cancelAnimationFrame(raf); meters?.mic.dispose?.(); meters?.daw.dispose?.(); meters?.lr.dispose?.(); meters = null; }
   on('tab', t => { if (t === 'settings') { fillDevices(); startMeters(); } else stopMeters(); });
   on('local-media', () => { if (meters) startMeters(); });
 

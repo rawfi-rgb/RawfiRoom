@@ -3,7 +3,7 @@ import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, room
 import { initRecorder } from './recorder.js';
 import { Net } from './net.js';
 import { RTC } from './rtc.js';
-import { media, openCam, openMic, openDaw, setMicOn, setCamOn, blocked } from './media.js';
+import { media, openCam, openMic, openDaw, setMicOn, setCamOn, blocked, refreshMicChain } from './media.js';
 import { Synth } from './synth.js';
 import { MidiIO } from './midi.js';
 import { initClock } from './clock.js';
@@ -139,7 +139,7 @@ async function prejoin(roomId) {
   $('#pjCode').textContent = roomId;
   // 뒤로: 처음 화면으로 (방금 만들고 들어가지 않은 방은 목록에서 정리)
   const back = () => {
-    for (const t of [media.cam, media.mic]) t?.stop();
+    for (const t of [media.cam, media.mic, media.micRaw]) t?.stop();
     let fresh = null; try { fresh = sessionStorage.getItem('lr.fresh'); sessionStorage.removeItem('lr.fresh'); } catch {}
     if (fresh === roomId) store.set('lr.myRooms', store.get('lr.myRooms', []).filter(x => x.room !== roomId));
     if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back(); else location.href = '/';
@@ -322,6 +322,7 @@ async function join(roomId, name, hostKey, wantMode) {
   addEventListener('pointerdown', () => { if (app.ctx.state !== 'running') app.ctx.resume(); }, { capture: true });
   if (app.settings.outId) app.ctx.setSinkId?.(app.settings.outId).catch(() => {});
   app.synth = new Synth(app.ctx);
+  refreshMicChain(); // 입력 채널·게인 설정이 있으면 이제 오디오 엔진으로 처리
 
   if (!app.cfg) app.cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], turn: false }));
   const ice = app.cfg.iceServers;
@@ -574,7 +575,7 @@ function initTopbar() {
     leaving = true;
     try { sessionStorage.setItem('lr.left', JSON.stringify({ room: app.roomId, ts: Date.now() })); } catch {}
     app.net.close();
-    for (const t of [media.cam, media.mic, media.daw, ...(media.screen?.getTracks() || [])]) t?.stop();
+    for (const t of [media.cam, media.mic, media.micRaw, media.daw, ...(media.screen?.getTracks() || [])]) t?.stop();
     location.href = '/';
   };
   // 나가기 = 수업 마치기: "기록을 저장할까요?" 안내 후 나감

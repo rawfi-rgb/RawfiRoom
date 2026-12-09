@@ -218,8 +218,8 @@ export function initShare() {
   async function suggestHQ(url) {
     if (hq || hqAsked === url || !media.mic) return;
     hqAsked = url;
-    let bt = BT.test(media.mic.label || '');
-    try { const out = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.deviceId === (app.settings.outId || 'default')); bt = bt || (BT.test(out?.label || '') && BT.test(media.mic.label || '')); } catch {}
+    let bt = BT.test((media.micRaw || media.mic).label || '');
+    try { const out = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.deviceId === (app.settings.outId || 'default')); bt = bt || (BT.test(out?.label || '') && BT.test((media.micRaw || media.mic).label || '')); } catch {}
     if (ios || bt) toast(ios ? 'iPad·iPhone은 마이크가 켜져 있으면 음원이 통화 음질로 들려요.' : '블루투스 이어폰 마이크가 켜져 있어서 음원이 통화 음질로 들려요.', { timeout: 12000, actions: [{ label: '고음질로 듣기', fn: () => setHQ(true) }] });
   }
   const closeBtn = h('button', { class: 'icon-btn sm', title: '모두에게서 닫기', html: icon('x', 16), onclick: () => app.doc.transact(() => { player.set('playing', false); player.delete('url'); }) });

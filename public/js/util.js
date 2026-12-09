@@ -7,7 +7,7 @@ export const store = {
 const DEFAULTS = {
   audioKbps: 510, instrumentMode: false, hd: true, headphones: null,
   camId: '', micId: '', dawId: '', outId: '',
-  voiceVol: 1, dawVol: 1,
+  voiceVol: 1, dawVol: 1, micCh: 'both', micGain: 0,
   inst: 'piano', synthVol: 0.8, reverb: 0.18,
   midiInputs: null, midiOut: '',
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,

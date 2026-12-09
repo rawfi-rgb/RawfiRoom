@@ -2,7 +2,7 @@
 import { app, emit, toast } from './util.js';
 import { enhance, beautySupported } from './beauty.js';
 
-export const media = { cam: null, mic: null, daw: null, screen: null, micOn: true, camOn: true };
+export const media = { cam: null, mic: null, micRaw: null, daw: null, screen: null, micOn: true, camOn: true };
 
 export function audioConstraints(deviceId, raw) {
   return {
@@ -90,18 +90,103 @@ export async function openMic() {
       }
     } catch {}
   }
-  if (t) { if (S.instrumentMode) t.contentHint = 'music'; t.enabled = media.micOn; }
+  if (t && S.instrumentMode) t.contentHint = 'music';
+  const oldRaw = media.micRaw;
+  media.micRaw = t;
+  t = t ? micChain(t) : (teardownFx(), null);
+  if (t) t.enabled = media.micOn;
   media.mic = t;
   app.rtc?.setTrack('cam', t, 'audio');
   if (old && old !== t) old.stop();
+  if (oldRaw && oldRaw !== media.micRaw) oldRaw.stop();
   emit('local-media'); broadcastState();
   return t;
+}
+
+// 입력 채널·게인: 오디오 인터페이스(Apollo 등)의 입력 1에만 마이크가 꽂혀 있으면
+// 브라우저는 '왼쪽만 소리 있는 스테레오'로 받고, 보낼 때 모노로 합치며 절반(-6dB)이 됨 → 한 채널을 양쪽으로 복사 + 게인
+// micCh: 'both'(그대로) | 'L'(입력 1만) | 'R'(입력 2만) | 'sum'(1+2 합쳐 모노)
+let fx = null;
+const softClip = (() => {
+  const n = 4097, c = new Float32Array(n), k = 0.7;
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 4 - 2, a = Math.abs(x); // 곡선은 입력 -1…1을 받으므로 앞에서 ×0.5 → 실제 -2…+2(+6dB 넘침까지) 처리
+    c[i] = Math.sign(x) * (a <= k ? a : k + (1 - k) * Math.tanh((a - k) / (1 - k)));
+  }
+  return c;
+})();
+const needFx = () => { const S = app.settings; return (S.micCh && S.micCh !== 'both') || (S.micGain || 0) > 0; };
+function teardownFx() {
+  if (!fx) return;
+  try { fx.src.disconnect(); fx.split?.disconnect(); fx.g.disconnect(); fx.lim.disconnect(); } catch {}
+  fx.out.stop(); fx = null;
+}
+function micChain(raw) {
+  teardownFx();
+  const ctx = app.ctx;
+  if (!ctx || !needFx()) return raw;
+  const S = app.settings, ch = S.micCh || 'both';
+  const src = ctx.createMediaStreamSource(new MediaStream([raw]));
+  const g = ctx.createGain();
+  let split = null;
+  if (ch === 'both') src.connect(g);
+  else {
+    // 한 채널(또는 두 채널 합)을 모노로 → 목적지에서 양쪽으로 똑같이 퍼짐
+    Object.assign(g, { channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    split = ctx.createChannelSplitter(2);
+    src.connect(split);
+    if (ch !== 'R') split.connect(g, 0);
+    if (ch !== 'L') split.connect(g, 1);
+  }
+  // 게인을 올렸을 때 찢어지지 않도록 부드럽게 눌러 줌: -3dBFS(0.7)까지는 원음 그대로, 그 위만 둥글게 1.0 안으로
+  // (DynamicsCompressor는 크롬이 자동으로 소리를 키워서(makeup gain) 원음이 바뀜 → 쓰지 않음)
+  const lim = ctx.createWaveShaper();
+  lim.curve = softClip;
+  const dest = ctx.createMediaStreamDestination();
+  dest.channelCount = 2;
+  g.connect(lim); lim.connect(dest);
+  const out = dest.stream.getAudioTracks()[0];
+  out.contentHint = raw.contentHint || '';
+  fx = { src, split, g, lim, out, raw };
+  setMicGain(S.micGain || 0);
+  return out;
+}
+// 입력 게인(dB)만 바꿀 땐 다시 연결하지 않고 값만 바꿈
+export function setMicGain(db) {
+  if (fx && needFx()) { fx.g.gain.value = Math.pow(10, db / 20) / 2; return; } // /2: softClip 곡선 범위에 맞춤
+  refreshMicChain();
+}
+// 채널 설정이 바뀌었거나 오디오 엔진이 막 준비됐을 때: 마이크를 다시 열지 않고 처리만 다시 걸기
+export function refreshMicChain() {
+  const raw = media.micRaw;
+  if (!raw || raw.readyState === 'ended') return;
+  const old = media.mic, t = micChain(raw);
+  if (t === old) return;
+  t.enabled = media.micOn;
+  media.mic = t;
+  app.rtc?.setTrack('cam', t, 'audio');
+  if (old && old !== raw) old.stop();
+  emit('local-media');
+}
+// 입력 1·2 중 어느 쪽에 소리가 있는지 (설정 탭 안내용) → [왼쪽 피크, 오른쪽 피크]
+export function makeStereoMeter(track) {
+  if (!track || !app.ctx) return Object.assign(() => [0, 0], { dispose() {} });
+  const src = app.ctx.createMediaStreamSource(new MediaStream([track]));
+  const split = app.ctx.createChannelSplitter(2);
+  src.connect(split);
+  const an = [0, 1].map(i => { const a = app.ctx.createAnalyser(); a.fftSize = 1024; split.connect(a, i); return a; });
+  const buf = new Float32Array(1024);
+  const peak = a => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); return p; };
+  const fn = () => an.map(peak);
+  fn.channels = track.getSettings?.().channelCount || 0;
+  fn.dispose = () => { try { src.disconnect(); split.disconnect(); } catch {} };
+  return fn;
 }
 export const BT = /airpods|bluetooth|블루투스|buds|beats|bose|wh-1000|wf-1000|hands-?free|핸즈프리|jabra|galaxy/i;
 let btNoticed = false;
 export function closeMic() {
-  const old = media.mic; media.mic = null;
-  app.rtc?.setTrack('cam', null, 'audio'); old?.stop();
+  const old = media.mic, raw = media.micRaw; media.mic = null; media.micRaw = null;
+  app.rtc?.setTrack('cam', null, 'audio'); teardownFx(); old?.stop(); raw?.stop();
   emit('local-media'); broadcastState();
 }
 

@@ -925,3 +925,11 @@ body.score-full-on .panel { container-type: normal; }
 .sym-btn.active { border-color: var(--accent); background: var(--accent-soft); }
 .sym-btn canvas { display: block; }
 .toolbar .tools { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+
+/* 입력 채널·게인 */
+.meter.clip i { background: var(--bad); }
+.ch-hint { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: -6px 0 12px; padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px; }
+.ch-hint[hidden] { display: none; }
+.ch-hint span { flex: 1 1 180px; }
+.gain-out { min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+.field .row.tight input[type=range] { flex: 1; }
