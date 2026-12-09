@@ -1,5 +1,5 @@
 // 악보 탭: PDF/이미지/빈 오선지 + 실시간 공동 필기 (Apple Pencil 지원)
-import { app, h, icon, uid, toast, menu, on, confirmDialog, promptDialog, setSetting, download, isTeacher, canLead } from './util.js';
+import { app, h, icon, uid, toast, menu, closeMenu, on, confirmDialog, promptDialog, setSetting, download, isTeacher, canLead } from './util.js';
 
 // 선생님이 정하는 권한 (Y 'perm'): studentInk(레슨생 필기 허용), lockPages(레슨생 페이지 고정)
 import { uploadFile, addFileRecord } from './files.js';
@@ -20,6 +20,118 @@ const COLORS = ['#e5484d', '#2f6fed', '#18a058', '#111111', '#f59e0b', '#a855f7'
 
 import * as Y from 'https://cdn.jsdelivr.net/npm/yjs@13.6.20/+esm';
 
+// ── 종이(오선지 종류)와 음표 도장 ──
+// 좌표는 모두 '페이지 폭 = 1' 기준. 기존 '오선지'(staff)는 예전과 똑같은 위치라 이전 필기가 그대로 맞아요.
+export const PAPERS = [
+  { id: 'staff', label: '오선지', hint: '11단' },
+  { id: 'grand', label: '피아노 큰 보표', hint: '높은음·낮은음 6단' },
+  { id: 'tab', label: '기타 TAB', hint: '6줄 8단' },
+  { id: 'stafftab', label: '오선 + 기타 TAB', hint: '5단' },
+];
+const PAPER_A = 1.414;
+function paperLayout(paper = 'staff', A = PAPER_A) {
+  const g = 0.011, tg = 0.013, mx = 0.07, top = 0.07 * A, H = A - 0.14 * A, staves = [];
+  if (paper === 'grand') { const step = H / 6; for (let i = 0; i < 6; i++) { staves.push({ y: top + i * step, n: 5, g, kind: 'treble', sys: i }); staves.push({ y: top + i * step + 7 * g, n: 5, g, kind: 'bass', sys: i }); } }
+  else if (paper === 'tab') { const step = H / 8; for (let i = 0; i < 8; i++) staves.push({ y: top + i * step, n: 6, g: tg, kind: 'tab', sys: i }); }
+  else if (paper === 'stafftab') { const step = H / 5; for (let i = 0; i < 5; i++) { staves.push({ y: top + i * step, n: 5, g, kind: 'treble', sys: i }); staves.push({ y: top + i * step + 7 * g, n: 6, g: tg, kind: 'tab', sys: i }); } }
+  else { const step = H / 11; for (let i = 0; i < 11; i++) staves.push({ y: top + i * step, n: 5, g, kind: 'staff', sys: i }); }
+  return { mx, staves };
+}
+const CLEF_FONT = '"Apple Symbols","Bravura","Noto Music","Segoe UI Symbol",serif';
+function drawClef(ctx, ch, x, top, height) {
+  ctx.font = `100px ${CLEF_FONT}`;
+  const m = ctx.measureText(ch), gh = (m.actualBoundingBoxAscent || 0) + (m.actualBoundingBoxDescent || 0);
+  if (!(gh > 5) || !(m.width > 5)) return;
+  const sc = height / gh;
+  ctx.font = `${100 * sc}px ${CLEF_FONT}`;
+  ctx.fillText(ch, x, top + m.actualBoundingBoxAscent * sc);
+}
+export function drawPaper(ctx, w, hgt, paper = 'staff') {
+  ctx.fillStyle = '#fffef9'; ctx.fillRect(0, 0, w, hgt);
+  ctx.strokeStyle = '#555'; ctx.fillStyle = '#444'; ctx.lineWidth = Math.max(1, w / 900);
+  const L = paperLayout(paper, hgt / w), X0 = L.mx * w, X1 = w - L.mx * w;
+  for (const sv of L.staves) {
+    for (let l = 0; l < sv.n; l++) { const y = (sv.y + l * sv.g) * w; ctx.beginPath(); ctx.moveTo(X0, y); ctx.lineTo(X1, y); ctx.stroke(); }
+    const g = sv.g * w, y0 = sv.y * w;
+    if (sv.kind === 'tab') {
+      ctx.save(); ctx.font = `700 ${g * 1.35}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ['T', 'A', 'B'].forEach((c, i) => ctx.fillText(c, X0 + g * 1.1, y0 + g * (1.2 + i * 1.3)));
+      ctx.restore();
+      ctx.beginPath(); ctx.moveTo(X0, y0); ctx.lineTo(X0, y0 + 5 * g); ctx.moveTo(X1, y0); ctx.lineTo(X1, y0 + 5 * g); ctx.stroke();
+    } else if (sv.kind === 'treble') drawClef(ctx, '\u{1D11E}', X0 + g * 0.4, y0 - 1.7 * g, 7.4 * g);
+    else if (sv.kind === 'bass') drawClef(ctx, '\u{1D122}', X0 + g * 0.4, y0 - 0.05 * g, 3.4 * g);
+  }
+  if (paper === 'grand') for (const sv of L.staves.filter(v => v.kind === 'treble')) {
+    const g = sv.g * w, y0 = sv.y * w, y1 = y0 + 11 * g;
+    ctx.beginPath(); ctx.moveTo(X0, y0); ctx.lineTo(X0, y1); ctx.moveTo(X1, y0); ctx.lineTo(X1, y1); ctx.stroke();
+    // 피아노 보표 묶음 괄호 {
+    const bx = X0 - g * 0.5, mid = (y0 + y1) / 2;
+    ctx.save(); ctx.lineWidth = g * 0.28; ctx.beginPath();
+    ctx.moveTo(bx, y0); ctx.bezierCurveTo(bx - g * 1.1, y0 + g, bx + g * 0.2, mid - g * 1.2, bx - g * 0.9, mid);
+    ctx.bezierCurveTo(bx + g * 0.2, mid + g * 1.2, bx - g * 1.1, y1 - g, bx, y1); ctx.stroke(); ctx.restore();
+  }
+}
+
+export const SYMS = [
+  { id: 'w', label: '온음표' }, { id: 'h', label: '2분음표' }, { id: 'q', label: '4분음표' }, { id: 'e', label: '8분음표' }, { id: 's', label: '16분음표' },
+  { id: 'r4', label: '4분쉼표' }, { id: 'r8', label: '8분쉼표' }, { id: 'dot', label: '점' },
+  { id: 'sharp', label: '샵 ♯' }, { id: 'flat', label: '플랫 ♭' }, { id: 'nat', label: '제자리 ♮' }, { id: 'bar', label: '마디선' },
+];
+// 음표 도장 하나 그리기 (k: {sym, p:[x,y], g, sd(1=기둥 위), lg:[덧줄 y…], hh(마디선 길이)})
+export function drawSym(ctx, k, W) {
+  const g = k.g * W, x = k.p[0] * W, y = k.p[1] * W;
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = k.c || '#111'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (k.ga) ctx.globalAlpha = k.ga;
+  const line = (x1, y1, x2, y2, lw) => { ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+  for (const ly of k.lg || []) line(x - 1.05 * g, ly * W, x + 1.05 * g, ly * W, Math.max(1, W / 900));
+  const sym = k.sym;
+  if ('whqes'.includes(sym) && sym.length === 1) {
+    ctx.save(); ctx.translate(x, y);
+    if (sym === 'w') { ctx.lineWidth = 0.2 * g; ctx.beginPath(); ctx.ellipse(0, 0, 0.72 * g, 0.42 * g, 0, 0, 7); ctx.stroke(); }
+    else {
+      ctx.rotate(-0.38); ctx.beginPath(); ctx.ellipse(0, 0, 0.62 * g, 0.42 * g, 0, 0, 7);
+      if (sym === 'h') { ctx.lineWidth = 0.16 * g; ctx.stroke(); } else ctx.fill();
+    }
+    ctx.restore();
+    if (sym !== 'w') {
+      const up = k.sd !== -1, sx = up ? x + 0.56 * g : x - 0.56 * g, ey = up ? y - 3.4 * g : y + 3.4 * g;
+      line(sx, y + (up ? -0.15 : 0.15) * g, sx, ey, 0.11 * g);
+      const flags = sym === 'e' ? 1 : sym === 's' ? 2 : 0;
+      ctx.lineWidth = 0.24 * g;
+      for (let i = 0; i < flags; i++) {
+        const fy = ey + (up ? 1 : -1) * i * 0.85 * g, d = up ? 1 : -1;
+        ctx.beginPath(); ctx.moveTo(sx, fy);
+        ctx.bezierCurveTo(sx + 0.15 * g, fy + d * 0.9 * g, sx + 1.25 * g, fy + d * 1.0 * g, sx + 0.85 * g, fy + d * 2.1 * g);
+        ctx.stroke();
+      }
+    }
+  } else if (sym === 'r4') {
+    ctx.lineWidth = 0.26 * g; ctx.beginPath();
+    ctx.moveTo(x - 0.25 * g, y - 1.5 * g); ctx.lineTo(x + 0.35 * g, y - 0.75 * g); ctx.lineTo(x - 0.25 * g, y - 0.05 * g);
+    ctx.lineTo(x + 0.35 * g, y + 0.7 * g); ctx.quadraticCurveTo(x - 0.55 * g, y + 0.45 * g, x - 0.05 * g, y + 1.4 * g); ctx.stroke();
+  } else if (sym === 'r8') {
+    ctx.beginPath(); ctx.arc(x - 0.35 * g, y - 0.5 * g, 0.26 * g, 0, 7); ctx.fill();
+    ctx.lineWidth = 0.14 * g; ctx.beginPath(); ctx.moveTo(x - 0.35 * g, y - 0.3 * g);
+    ctx.quadraticCurveTo(x + 0.1 * g, y - 0.25 * g, x + 0.5 * g, y - 0.85 * g); ctx.lineTo(x - 0.05 * g, y + 1.1 * g); ctx.stroke();
+  } else if (sym === 'dot') {
+    ctx.beginPath(); ctx.arc(x, y, 0.2 * g, 0, 7); ctx.fill();
+  } else if (sym === 'sharp') {
+    line(x - 0.22 * g, y - 1.3 * g, x - 0.22 * g, y + 1.4 * g, 0.1 * g); line(x + 0.22 * g, y - 1.4 * g, x + 0.22 * g, y + 1.3 * g, 0.1 * g);
+    line(x - 0.55 * g, y - 0.3 * g, x + 0.55 * g, y - 0.6 * g, 0.28 * g); line(x - 0.55 * g, y + 0.6 * g, x + 0.55 * g, y + 0.3 * g, 0.28 * g);
+  } else if (sym === 'flat') {
+    line(x - 0.3 * g, y - 2.3 * g, x - 0.3 * g, y + 0.55 * g, 0.12 * g);
+    ctx.lineWidth = 0.2 * g; ctx.beginPath(); ctx.moveTo(x - 0.3 * g, y + 0.55 * g);
+    ctx.bezierCurveTo(x + 0.9 * g, y - 0.2 * g, x + 0.4 * g, y - 1.0 * g, x - 0.3 * g, y - 0.25 * g); ctx.stroke();
+  } else if (sym === 'nat') {
+    line(x - 0.3 * g, y - 1.45 * g, x - 0.3 * g, y + 0.65 * g, 0.1 * g); line(x + 0.3 * g, y - 0.65 * g, x + 0.3 * g, y + 1.45 * g, 0.1 * g);
+    line(x - 0.3 * g, y - 0.3 * g, x + 0.3 * g, y - 0.5 * g, 0.26 * g); line(x - 0.3 * g, y + 0.5 * g, x + 0.3 * g, y + 0.3 * g, 0.26 * g);
+  } else if (sym === 'bar') {
+    line(x, y, x, y + (k.hh || 4 * k.g) * W, Math.max(1.5, 0.13 * g));
+  }
+  ctx.restore();
+}
+
 export function initScore(pane) {
   const doc = app.doc, S = app.settings;
   const ys = doc.getMap('score');        // current, page
@@ -32,7 +144,7 @@ export function initScore(pane) {
   const INK = { ink: true };
   const um = new Y.UndoManager(strokes, { trackedOrigins: new Set([INK]), captureTimeout: 0 });
   const st = { fit: S.scoreFit || 'width', tool: 'pen', color: COLORS[0], width: 3, zoom: 1, page: 1, follow: true, pdf: null, pdfUrl: null, imgs: new Map(),
-    penOnly: S.penOnly === 'on', drawing: null, live: new Map(), W: 0, H: 0, dpr: 1, token: 0, scroller: null };
+    penOnly: S.penOnly === 'on', sym: S.scoreSym || 'q', symSize: 1, noteColor: '#111111', placing: null, ghost: null, drawing: null, live: new Map(), W: 0, H: 0, dpr: 1, token: 0, scroller: null };
 
   // ── 툴바 ──
   const libBtn = h('button', { class: 'btn sm', onclick: e => openLib(e.currentTarget) }, h('span', { html: icon('folder', 16) }), h('span', { class: 'lib-name' }, '악보함'), h('span', { html: icon('chevD', 14) }));
@@ -40,8 +152,9 @@ export function initScore(pane) {
   const prevB = h('button', { class: 'icon-btn sm', title: '이전 페이지', html: icon('chevL', 18), onclick: () => setPage(st.page - 1) });
   const nextB = h('button', { class: 'icon-btn sm', title: '다음 페이지', html: icon('chevR', 18), onclick: () => setPage(st.page + 1) });
   const followB = h('button', { class: 'chip active', title: '페이지 넘김을 서로 맞춤', onclick: () => { st.follow = !st.follow; followB.classList.toggle('active', st.follow); if (st.follow) syncFromShared(); } }, '함께 넘기기');
-  const toolBtns = [['hand', '이동'], ['pen', '펜'], ['marker', '형광펜'], ['eraser', '지우개']].map(([t, label]) =>
-    h('button', { class: 'tool-btn', 'data-tool': t, title: label, 'aria-label': label, html: icon(t, 20), onclick: () => setTool(t) }));
+  const toolBtns = [['hand', '이동'], ['pen', '펜 (끝에서 잠깐 멈추면 직선)'], ['note', '음표 도장 (오선에 자동으로 맞춤 · 다시 누르면 종류 선택)'], ['marker', '형광펜'], ['eraser', '지우개']].map(([t, label]) =>
+    h('button', { class: 'tool-btn', 'data-tool': t, title: label, 'aria-label': label, html: icon(t === 'note' ? 'quaver' : t, 20),
+      onclick: e => { if (t === 'note' && st.tool === 'note') openSyms(e.currentTarget); else { setTool(t); if (t === 'note' && !st.symHinted) { st.symHinted = true; openSyms(e.currentTarget); } } } }));
   const colorBtn = h('button', { class: 'tool-btn', title: '색·굵기', onclick: e => openColors(e.currentTarget) }, h('span', { class: 'swatch' }));
   const undoB = h('button', { class: 'tool-btn', title: '되돌리기 (⌘Z)', html: icon('undo', 20), onclick: undo });
   const redoB = h('button', { class: 'tool-btn redo', title: '다시 하기 (⇧⌘Z)', html: icon('undo', 20), onclick: redo });
@@ -62,16 +175,18 @@ export function initScore(pane) {
     h('p', { class: 'muted' }, 'PDF·이미지 악보를 올리거나 빈 오선지를 만들면, 두 사람의 필기가 실시간으로 공유돼요.'),
     h('div', { class: 'row center wrap' },
       h('button', { class: 'btn primary', onclick: () => fileIn.click() }, h('span', { html: icon('upload', 16) }), '악보 올리기 (PDF·이미지)'),
-      h('button', { class: 'btn', onclick: newStaff }, h('span', { html: icon('plus', 16) }), '빈 오선지')));
+      h('button', { class: 'btn', onclick: e => paperMenu(e.currentTarget) }, h('span', { html: icon('plus', 16) }), '빈 오선지')));
   pane.append(bar, view, empty, fileIn);
 
   function setTool(t) {
     st.tool = t;
     for (const b of toolBtns) b.classList.toggle('active', b.dataset.tool === t);
     ink.classList.toggle('hand', t === 'hand');
+    if (t !== 'note') st.ghost = null;
+    paintSwatch(); if (st.inkReady) reqInk();
   }
-  function paintSwatch() { colorBtn.firstChild.style.background = st.color; colorBtn.firstChild.style.transform = `scale(${0.6 + st.width / 10})`; }
-  setTool('pen'); paintSwatch();
+  function paintSwatch() { colorBtn.firstChild.style.background = st.tool === 'note' ? st.noteColor : st.color; colorBtn.firstChild.style.transform = `scale(${0.6 + st.width / 10})`; }
+  paintSwatch(); setTool('pen');
 
   const cur = () => scores.get(ys.get('current'));
   const pageCount = () => { const s = cur(); if (!s) return 0; if (s.kind === 'pdf') return st.pdf && st.pdfUrl === s.url ? st.pdf.numPages : (s.pages || 1); return s.pages || 1; };
@@ -84,7 +199,7 @@ export function initScore(pane) {
     if (!list.length) items.push({ label: '아직 악보가 없어요', disabled: true });
     items.push({ sep: true },
       { label: 'PDF·이미지 올리기', icon: 'upload', onClick: () => fileIn.click() },
-      { label: '빈 오선지 만들기', icon: 'plus', onClick: newStaff },
+      { label: '빈 오선지 만들기 (오선·큰 보표·TAB)', icon: 'plus', onClick: () => paperMenu(anchor) },
       cur() ? { label: '이 악보 이름 바꾸기', icon: 'edit', onClick: renameCur } : null,
       cur() && (canLead() || cur().by === app.me.id) ? { label: '악보함에서 삭제', icon: 'trash', danger: true, onClick: removeCur } : null);
     menu(anchor, items);
@@ -105,7 +220,30 @@ export function initScore(pane) {
     doc.transact(() => { scores.set(id, { ...s, pages: s.pages || 1, by: app.me.id, ts: Date.now() }); ys.set('current', id); ys.set('page', 1); });
   }
   on('open-score', f => addScore({ name: f.name.replace(/\.[^.]+$/, ''), url: f.url, kind: /\.pdf$/i.test(f.name) ? 'pdf' : 'image' }));
-  function newStaff() { addScore({ name: `오선지 ${new Date().toLocaleDateString('ko-KR')}`, kind: 'staff', pages: 1 }); }
+  function newStaff(paper = 'staff') {
+    const P = PAPERS.find(x => x.id === paper) || PAPERS[0];
+    addScore({ name: `${P.label} ${new Date().toLocaleDateString('ko-KR')}`, kind: 'staff', paper: P.id, pages: 1 });
+    if (/iPad|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) toast('Apple Pencil로 바로 써요 · 음표 도장은 오선에 자동으로 맞춰져요 · 선 끝에서 잠깐 멈추면 직선', { timeout: 5000 });
+  }
+  function paperMenu(anchor) {
+    menu(anchor, [{ title: '빈 종이 고르기' }, ...PAPERS.map(P => ({ label: P.label, hint: P.hint, icon: P.id === 'tab' ? 'keys' : 'score', onClick: () => newStaff(P.id) }))]);
+  }
+  // ── 음표 도장 고르기 ──
+  function symPreview(id, size = 34) {
+    const c = h('canvas', { width: size * 2, height: size * 2, style: `width:${size}px;height:${size}px` }), x = c.getContext('2d');
+    const k = { sym: id, p: [0.5, id === 'bar' ? 0.2 : 0.62], g: 0.16, sd: 1, hh: 0.6, c: '#e9e9ee' };
+    if ('hqes'.includes(id) && id.length === 1) k.p = [0.42, 0.78];
+    drawSym(x, k, size * 2);
+    return c;
+  }
+  function openSyms(anchor) {
+    const grid = h('div', { class: 'sym-grid' }, ...SYMS.map(S2 => h('button', { class: 'sym-btn' + (st.sym === S2.id ? ' active' : ''), title: S2.label, 'aria-label': S2.label,
+      onclick: () => { st.sym = S2.id; setSetting('scoreSym', S2.id); setTool('note'); closeMenu(); } }, symPreview(S2.id), h('span', {}, S2.label.replace(/ [♯♭♮]$/, '')))));
+    const sizes = h('div', { class: 'ratio-chips' }, ...[[0.8, '작게'], [1, '보통'], [1.3, '크게']].map(([v, l]) => h('button', { class: 'chip' + (st.symSize === v ? ' active' : ''),
+      onclick: e => { st.symSize = v; for (const b of sizes.children) b.classList.toggle('active', b === e.currentTarget); } }, l)));
+    menu(anchor, [{ title: '음표 도장 — 누른 곳의 줄·칸에 맞춰 찍혀요' }, { el: grid }, { title: 'PDF·사진 악보에서 크기' }, { el: sizes },
+      { el: h('p', { class: 'menu-note' }, '끌면서 위치를 고르고 떼면 찍혀요. 오선 밖은 덧줄이 자동으로 그려져요. 지우개·⌘Z로 지울 수 있어요.') }], { align: 'right' });
+  }
   async function renameCur() {
     const s = cur(); if (!s) return;
     const name = await promptDialog({ title: '악보 이름', value: s.name });
@@ -130,7 +268,7 @@ export function initScore(pane) {
   }
 
   function openColors(anchor) {
-    const sw = h('div', { class: 'swatches' }, ...COLORS.map(c => h('button', { class: 'sw' + (c === st.color ? ' active' : ''), style: `background:${c}`, 'aria-label': c, onclick: e => { st.color = c; paintSwatch(); if (st.tool === 'hand' || st.tool === 'eraser') setTool('pen'); for (const b of sw.children) b.classList.toggle('active', b === e.currentTarget); } })));
+    const sw = h('div', { class: 'swatches' }, ...COLORS.map(c => h('button', { class: 'sw' + (c === st.color ? ' active' : ''), style: `background:${c}`, 'aria-label': c, onclick: e => { if (st.tool === 'note') st.noteColor = c; else st.color = c; paintSwatch(); if (st.tool === 'hand' || st.tool === 'eraser') setTool('pen'); for (const b of sw.children) b.classList.toggle('active', b === e.currentTarget); } })));
     const wd = h('div', { class: 'widths' }, ...[1.5, 3, 5, 8].map(w => h('button', { class: 'wbtn' + (w === st.width ? ' active' : ''), onclick: e => { st.width = w; paintSwatch(); for (const b of wd.children) b.classList.toggle('active', b === e.currentTarget); } }, h('i', { style: `height:${w}px` }))));
     menu(anchor, [{ title: '색' }, { el: sw }, { title: '굵기' }, { el: wd }], { align: 'right' });
   }
@@ -239,7 +377,7 @@ export function initScore(pane) {
         aspect = img.naturalHeight / img.naturalWidth;
         draw = ctx => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, bg.width, bg.height); ctx.drawImage(img, 0, 0, bg.width, bg.height); };
       } else {
-        draw = ctx => drawStaff(ctx, bg.width, bg.height);
+        draw = ctx => drawPaper(ctx, bg.width, bg.height, s.paper);
       }
     } catch (e) { toast(e.message || '악보를 열 수 없어요', { kind: 'warn' }); return; }
     if (token !== st.token) return;
@@ -254,20 +392,9 @@ export function initScore(pane) {
     await draw(bg.getContext('2d'));
     drawInk();
   }
-  function drawStaff(ctx, w, hgt) {
-    ctx.fillStyle = '#fffef9'; ctx.fillRect(0, 0, w, hgt);
-    ctx.strokeStyle = '#555'; ctx.lineWidth = Math.max(1, w / 900);
-    const mx = w * 0.07, top = hgt * 0.07, gap = w * 0.011, sys = 11;
-    const step = (hgt - top * 2) / sys;
-    for (let s = 0; s < sys; s++) {
-      for (let l = 0; l < 5; l++) {
-        const y = top + s * step + l * gap;
-        ctx.beginPath(); ctx.moveTo(mx, y); ctx.lineTo(w - mx, y); ctx.stroke();
-      }
-    }
-  }
   let inkRaf = 0;
   const reqInk = () => { if (!inkRaf) inkRaf = requestAnimationFrame(() => { inkRaf = 0; drawInk(); }); };
+  st.inkReady = true;
   function drawInk() {
     const s = ys.get('current');
     const ctx = ink.getContext('2d');
@@ -276,10 +403,27 @@ export function initScore(pane) {
     for (const k of strokes.toArray()) if (k.sid === s && k.pg === st.page) drawStroke(ctx, k);
     for (const k of st.live.values()) if (k.sid === s && k.pg === st.page) drawStroke(ctx, k);
     if (st.drawing) drawStroke(ctx, st.drawing);
+    const gk = st.placing?.k || st.ghost;
+    if (gk) drawSym(ctx, { ...gk, ga: st.placing ? 0.75 : 0.32 }, st.W);
   }
   function drawStroke(ctx, k, W = st.W) {
+    if (k.sym) return drawSym(ctx, k, W);
     const p = k.p;
     if (!p || p.length < 2) return;
+    // Apple Pencil 필압: 점마다 굵기가 달라짐
+    if (k.f && k.a === 1 && p.length >= 6 && k.f.length * 2 === p.length) {
+      const base = k.w * W / 1000, n = p.length / 2;
+      ctx.save(); ctx.strokeStyle = k.c; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      let sx = p[0] * W, sy = p[1] * W;
+      for (let j = 1; j < n; j++) {
+        const cx = p[j * 2] * W, cy = p[j * 2 + 1] * W;
+        const last = j === n - 1, ex = last ? cx : (p[j * 2] + p[j * 2 + 2]) / 2 * W, ey = last ? cy : (p[j * 2 + 1] + p[j * 2 + 3]) / 2 * W;
+        ctx.lineWidth = base * (0.3 + 1.25 * Math.min(1, (k.f[j - 1] + k.f[j]) / 2));
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+        sx = ex; sy = ey;
+      }
+      ctx.restore(); return;
+    }
     ctx.save();
     ctx.globalAlpha = k.a; ctx.strokeStyle = k.c; ctx.fillStyle = k.c;
     ctx.lineWidth = k.w * W / 1000; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -319,8 +463,11 @@ export function initScore(pane) {
     if (st.drawing) return;
     try { ink.setPointerCapture(e.pointerId); } catch {}
     if (st.tool === 'eraser') { st.erasing = e.pointerId; eraseAt(pt(e)); return; }
+    if (st.tool === 'note') { st.placing = { pid: e.pointerId, k: makeSym(pt(e)) }; st.ghost = null; reqInk(); return; }
     const marker = st.tool === 'marker';
-    st.drawing = { id: uid(), pid: e.pointerId, sid: ys.get('current'), pg: st.page, c: st.color, w: marker ? st.width * 5 : st.width, a: marker ? 0.35 : 1, p: pt(e), by: app.me.id, sent: 0 };
+    st.drawing = { id: uid(), pid: e.pointerId, sid: ys.get('current'), pg: st.page, c: st.color, w: marker ? st.width * 5 : st.width, a: marker ? 0.35 : 1, p: pt(e), by: app.me.id, sent: 0,
+      f: !marker && e.pointerType === 'pen' ? [fq(e.pressure)] : null, t: performance.now() };
+    armStraight();
     sendLive(); reqInk();
   });
   ink.addEventListener('pointermove', e => {
@@ -330,27 +477,94 @@ export function initScore(pane) {
       return;
     }
     if (st.erasing === e.pointerId) { eraseAt(pt(e)); return; }
+    if (st.placing?.pid === e.pointerId) { st.placing.k = makeSym(pt(e)); reqInk(); return; }
     const d = st.drawing;
-    if (!d || d.pid !== e.pointerId) return;
+    if (!d) {
+      // Apple Pencil 호버(지원 iPad)·마우스: 음표가 찍힐 자리를 미리 보여줌
+      if (st.tool === 'note' && e.pointerType !== 'touch' && !e.buttons) { st.ghost = makeSym(pt(e)); reqInk(); }
+      return;
+    }
+    if (d.pid !== e.pointerId) return;
+    if (d.straight) { // 직선으로 바뀐 뒤엔 끝점만 따라감 (가로·세로 가까우면 딱 맞춤)
+      let [x, y] = pt(e);
+      const dx = x - d.p[0], dy = y - d.p[1], ang = Math.abs(Math.atan2(dy, dx));
+      if (ang < 0.12 || ang > Math.PI - 0.12) y = d.p[1]; else if (Math.abs(ang - Math.PI / 2) < 0.12) x = d.p[0];
+      d.p[2] = x; d.p[3] = y; d.sent = 0;
+      sendLive(); reqInk(); return;
+    }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    let moved = false;
     for (const ev of evs.length ? evs : [e]) {
       const [x, y] = pt(ev), n = d.p.length;
-      if (Math.hypot(x - d.p[n - 2], y - d.p[n - 1]) > 0.0012) d.p.push(x, y);
+      if (Math.hypot(x - d.p[n - 2], y - d.p[n - 1]) > 0.0012) { d.p.push(x, y); if (d.f) d.f.push(fq(ev.pressure)); moved = true; }
     }
+    if (moved) armStraight();
     sendLive(); reqInk();
   });
   const end = e => {
     if (st.scroller?.id === e.pointerId) { st.scroller = null; return; }
     if (st.erasing === e.pointerId) { st.erasing = null; return; }
+    if (st.placing?.pid === e.pointerId) {
+      const k = st.placing.k; st.placing = null;
+      if (e.type === 'pointerup' && k) doc.transact(() => strokes.push([{ ...k, id: uid(), sid: ys.get('current'), pg: st.page, by: app.me.id }]), INK);
+      reqInk(); return;
+    }
     const d = st.drawing;
     if (!d || d.pid !== e.pointerId) return;
-    st.drawing = null;
-    doc.transact(() => strokes.push([{ id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, p: d.p, by: d.by }]), INK);
+    st.drawing = null; clearTimeout(st.straightT);
+    const rec = { id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, p: d.p, by: d.by };
+    if (d.f && d.f.length * 2 === d.p.length && Math.max(...d.f) - Math.min(...d.f) > 0.04) rec.f = d.f; // 필압이 실제로 있을 때만
+    doc.transact(() => strokes.push([rec]), INK);
     app.net.eph({ t: 'ink-end', id: d.id });
     reqInk();
   };
   ink.addEventListener('pointerup', end);
   ink.addEventListener('pointercancel', end);
+  ink.addEventListener('pointerleave', () => { if (st.ghost) { st.ghost = null; reqInk(); } });
+  // iPad: Pencil로 길게 누를 때 돋보기·텍스트 선택이 뜨지 않게
+  ink.addEventListener('touchstart', e => { if ([...e.touches].some(t => t.touchType === 'stylus')) e.preventDefault(); }, { passive: false });
+  const fq = v => Math.round(Math.min(1, Math.max(0.05, v || 0.5)) * 100) / 100;
+  // 선을 긋다 끝에서 잠깐(0.45초) 멈추면 곧은 직선으로 (기둥·마디선·꼬리 잇기)
+  function armStraight() {
+    clearTimeout(st.straightT);
+    const d = st.drawing; if (!d || d.straight) return;
+    st.straightT = setTimeout(() => {
+      if (st.drawing !== d || d.straight || d.p.length < 8) return;
+      const n = d.p.length, x0 = d.p[0], y0 = d.p[1], x1 = d.p[n - 2], y1 = d.p[n - 1], len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 0.015) return;
+      // 거의 곧게 그은 선만 (구불구불한 글씨·동그라미는 그대로)
+      let maxOff = 0;
+      for (let i = 2; i < n - 2; i += 2) maxOff = Math.max(maxOff, Math.abs((x1 - x0) * (y0 - d.p[i + 1]) - (x0 - d.p[i]) * (y1 - y0)) / len);
+      if (maxOff > Math.max(0.006, len * 0.12)) return;
+      const fa = d.f ? d.f.reduce((a, b) => a + b, 0) / d.f.length : null;
+      d.p = [x0, y0, x1, y1]; d.f = fa != null ? [fa, fa] : null; d.straight = true; d.sent = 0;
+      sendLive(); reqInk();
+    }, 450);
+  }
+  // 음표 도장: 오선지면 가장 가까운 줄·칸에 맞추고, 기둥 방향·덧줄을 정함
+  function makeSym([x, y]) {
+    const s = cur(), sym = st.sym, base = { sym, c: st.noteColor, w: 0, a: 1 };
+    if (s?.kind === 'staff') {
+      const L = paperLayout(s.paper, st.H / st.W || PAPER_A);
+      let best = null;
+      for (const sv of L.staves) {
+        if (sv.kind === 'tab') continue;
+        const mid = sv.y + 2 * sv.g, d = Math.abs(y - mid);
+        if (d < 7 * sv.g && (!best || d < best.d)) best = { sv, d };
+      }
+      if (best) {
+        const { sv } = best, g = sv.g;
+        if (sym === 'bar') return { ...base, p: [x, sv.y], g, hh: 4 * g };
+        let k = sym === 'r4' || sym === 'r8' ? 4 : Math.round((y - sv.y) / (g / 2));
+        k = Math.max(-8, Math.min(16, k));
+        const lg = [];
+        if ('whqes'.includes(sym) && sym.length === 1) { for (let e2 = -2; e2 >= k; e2 -= 2) lg.push(sv.y + e2 * g / 2); for (let e2 = 10; e2 <= k; e2 += 2) lg.push(sv.y + e2 * g / 2); }
+        return { ...base, p: [x, sv.y + k * g / 2], g, sd: k <= 4 ? -1 : 1, lg };
+      }
+    }
+    const g = 0.0095 * st.symSize;
+    return { ...base, p: [x, y], g, sd: 1, hh: 4 * g };
+  }
 
   let liveRaf = 0;
   function sendLive() {
@@ -359,7 +573,7 @@ export function initScore(pane) {
       liveRaf = 0;
       const d = st.drawing; if (!d) return;
       const from = Math.max(0, d.sent - 2);
-      app.net.eph({ t: 'ink', id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, from, p: d.p.slice(from) });
+      app.net.eph({ t: 'ink', id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, from, p: d.p.slice(from), f: d.f ? d.f.slice(from / 2) : undefined });
       d.sent = d.p.length;
     });
   }
@@ -369,6 +583,7 @@ export function initScore(pane) {
       let k = st.live.get(d.id);
       if (!k) { k = { ...d, p: [] }; st.live.set(d.id, k); }
       k.p.length = Math.min(k.p.length, d.from); k.p.push(...d.p);
+      if (d.f) { k.f = k.f || []; k.f.length = Math.min(k.f.length, d.from / 2); k.f.push(...d.f); } else delete k.f;
       clearTimeout(k.timer); k.timer = setTimeout(() => { st.live.delete(d.id); reqInk(); }, 8000);
       reqInk();
     } else if (d?.t === 'ink-end') { setTimeout(() => { st.live.delete(d.id); reqInk(); }, 1500); }
@@ -379,6 +594,7 @@ export function initScore(pane) {
     const arr = strokes.toArray(), del = [];
     arr.forEach((k, i) => {
       if (k.sid !== sid || k.pg !== st.page || (!canLead() && k.by !== app.me.id)) return;
+      if (k.sym) { const cy = k.sym === 'bar' ? k.p[1] + (k.hh || 0) / 2 : k.p[1]; if (Math.abs(k.p[0] - x) < r + k.g && Math.abs(cy - y) < r + (k.sym === 'bar' ? (k.hh || 0) / 2 : k.g * 1.2)) del.push(i); return; }
       for (let j = 0; j < k.p.length; j += 2) if (Math.hypot(k.p[j] - x, k.p[j + 1] - y) < r + k.w / 2000) { del.push(i); return; }
     });
     if (del.length) doc.transact(() => { for (const i of del.reverse()) strokes.delete(i, 1); }, INK);
@@ -421,7 +637,7 @@ export function initScore(pane) {
           } else if (img) {
             aspect = img.naturalHeight / img.naturalWidth; c.width = W; c.height = Math.round(W * aspect);
             ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
-          } else { c.width = W; c.height = Math.round(W * aspect); drawStaff(ctx, c.width, c.height); }
+          } else { c.width = W; c.height = Math.round(W * aspect); drawPaper(ctx, c.width, c.height, s.paper); }
         } catch { continue; }
         for (const k of all) if (k.sid === id && k.pg === pg) drawStroke(ctx, k, W);
         const blob = await new Promise(res => c.toBlob(res, 'image/png'));

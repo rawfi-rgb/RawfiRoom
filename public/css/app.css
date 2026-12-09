@@ -916,3 +916,12 @@ body.score-full-on .panel { container-type: normal; }
 .rec-mark { display: flex; gap: 10px; align-items: center; text-align: left; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2, transparent); color: var(--text); }
 .rec-mark:hover { border-color: var(--accent); }
 .rec-mark b { color: var(--accent); font-family: var(--num); min-width: 42px; }
+
+/* 악보: Apple Pencil · 음표 도장 */
+.page-wrap, .page-ink { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.sym-grid { display: grid; grid-template-columns: repeat(4, 64px); gap: 4px; padding: 4px 8px 8px; }
+.sym-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px 4px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel3); color: var(--text); font-size: 11px; line-height: 1.2; }
+.sym-btn:hover { border-color: var(--accent); }
+.sym-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+.sym-btn canvas { display: block; }
+.toolbar .tools { flex-wrap: wrap; max-width: 100%; min-width: 0; }
