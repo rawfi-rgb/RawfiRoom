@@ -251,7 +251,7 @@ export class RTC {
         e.networkPriority = jam ? 'very-low' : 'medium';
         if (kind === 'screen') {
           // 혹시 큰 해상도(5K 전체 화면 등)로 잡혀도 보낼 때는 1080p 이하로 줄임
-          const vs = track.getSettings?.() || {};
+          const vs = track._size || track.getSettings?.() || {}; // _size: 영역 공유로 잘라낸 크기
           e.scaleResolutionDownBy = Math.max(1, (vs.width || 0) / 1920, (vs.height || 0) / 1080);
           e.maxFramerate = 30;
         }

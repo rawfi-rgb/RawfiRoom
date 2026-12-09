@@ -1,8 +1,9 @@
 // 로컬 장치: 카메라, 마이크(원음 모드), DAW 입력(Logic Pro → BlackHole/Loopback), 화면 공유
-import { app, emit, toast } from './util.js';
+import { app, emit, toast, setSetting } from './util.js';
 import { enhance, beautySupported } from './beauty.js';
+import { cropSupported, cropTrack, pickRegion } from './crop.js';
 
-export const media = { cam: null, mic: null, micRaw: null, daw: null, screen: null, micOn: true, camOn: true };
+export const media = { cam: null, mic: null, micRaw: null, daw: null, screen: null, screenView: null, micOn: true, camOn: true };
 
 export function audioConstraints(deviceId, raw) {
   return {
@@ -230,7 +231,12 @@ export async function startScreen() {
       if (t.kind === 'video') t.contentHint = 'detail';
       else t.contentHint = 'music';
       t.addEventListener('ended', () => { if (media.screen === s) stopScreen(); });
-      app.rtc?.setTrack('screen', t, t.kind);
+      if (t.kind === 'audio') app.rtc?.setTrack('screen', t, 'audio');
+    }
+    await applyScreenVideo();
+    if (isMonitor() && cropSupported()) {
+      if (screenCrop) toast('지난번에 고른 영역만 공유하고 있어요', { timeout: 7000, actions: [{ label: '영역 바꾸기', fn: chooseScreenRegion }, { label: '전체 화면 보이기', fn: () => setScreenCrop(null) }] });
+      else toast('전체 화면을 공유 중이에요. Logic과 플러그인 창 부분만 크고 선명하게 보내려면 영역을 고르세요.', { timeout: 9000, actions: [{ label: '영역 고르기', fn: chooseScreenRegion }] });
     }
     if (old) {
       if (!s.getAudioTracks().length && old.getAudioTracks().length) app.rtc?.setTrack('screen', null, 'audio');
@@ -244,9 +250,44 @@ export async function startScreen() {
 export function stopScreen() {
   const s = media.screen;
   if (!s) return;
-  media.screen = null;
+  media.screen = null; media.screenView = null;
+  crop?.stop(); crop = null; screenCrop = null;
   for (const t of s.getTracks()) { app.rtc?.setTrack('screen', null, t.kind); t.stop(); }
   emit('local-media');
+}
+
+// ── 영역 공유 (전체 화면 중 일부만) ──
+let crop = null, screenCrop = null; // crop: 지금 잘라내는 파이프라인, screenCrop: 지금 적용된 영역
+export const isMonitor = () => media.screen?.getVideoTracks()[0]?.getSettings?.().displaySurface === 'monitor';
+export const screenCropOn = () => !!screenCrop;
+// 화면 영상 트랙을 (영역 설정에 따라) 잘라서 보냄. 영역은 '전체 화면' 공유일 때만 씀
+async function applyScreenVideo() {
+  const raw = media.screen?.getVideoTracks()[0];
+  if (!raw) return;
+  const want = isMonitor() && cropSupported() ? app.settings.screenCrop : null;
+  crop?.stop(); crop = null;
+  // 잘라낼 땐 원본을 더 크게 받아야 선명 (5K → 최대 4K로 받고, 보낼 때 1080p 이하)
+  await raw.applyConstraints(want ? { width: { max: 3840 }, height: { max: 2160 }, frameRate: { max: 30 } } : { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } }).catch(() => {});
+  let send = raw;
+  if (want) { try { crop = cropTrack(raw, want); send = crop.track; } catch { crop = null; } }
+  screenCrop = crop ? want : null;
+  media.screenView = send === raw ? media.screen : new MediaStream([send]);
+  app.rtc?.setTrack('screen', send, 'video');
+  emit('local-media');
+}
+export async function setScreenCrop(rect) {
+  setSetting('screenCrop', rect || null);
+  await applyScreenVideo();
+}
+export async function chooseScreenRegion() {
+  const raw = media.screen?.getVideoTracks()[0];
+  if (!raw) return;
+  if (!isMonitor()) return toast('영역 고르기는 "전체 화면"을 공유할 때 써요. 공유 중지 후 전체 화면으로 다시 공유하세요.', { kind: 'warn', timeout: 7000 });
+  if (!cropSupported()) return toast('이 브라우저는 영역 공유를 지원하지 않아요. Mac의 Chrome에서 써 주세요.', { kind: 'warn' });
+  const r = await pickRegion(raw, app.settings.screenCrop);
+  if (r === null) return;
+  await setScreenCrop(r === 'full' ? null : r);
+  toast(r === 'full' ? '전체 화면을 공유해요' : '고른 영역만 공유해요 (다음 전체 화면 공유에도 그대로 써요)');
 }
 
 export async function setMicOn(on) {

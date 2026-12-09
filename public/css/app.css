@@ -933,3 +933,16 @@ body.score-full-on .panel { container-type: normal; }
 .ch-hint span { flex: 1 1 180px; }
 .gain-out { min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
 .field .row.tight input[type=range] { flex: 1; }
+
+/* 영역 공유: 영역 고르기 창 */
+.dlg.dlg-wide { width: min(1100px, calc(100vw - 32px)); }
+.crop-stage { position: relative; margin: 0 auto; background: #000; border-radius: 10px; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
+.crop-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.crop-shade { position: absolute; inset: 0; background: rgba(0,0,0,.55); pointer-events: none; }
+.crop-box { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.6); cursor: move; }
+.crop-box i { position: absolute; width: 14px; height: 14px; background: var(--accent); border: 2px solid #fff; border-radius: 4px; }
+.crop-box i[data-c=nw] { left: -8px; top: -8px; cursor: nwse-resize; }
+.crop-box i[data-c=ne] { right: -8px; top: -8px; cursor: nesw-resize; }
+.crop-box i[data-c=sw] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.crop-box i[data-c=se] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.crop-box[hidden], .crop-shade[hidden] { display: none; }

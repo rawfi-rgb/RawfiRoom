@@ -2,7 +2,8 @@
 import { app, $, h, icon, on, toast, isTeacher, setSetting, canLead, menu } from './util.js';
 import { LOOKS, beautySupported } from './beauty.js';
 import { screenLayer } from './pointer.js';
-import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState, openMic } from './media.js';
+import { media, setMicOn, setCamOn, startScreen, stopScreen, screenSupported, broadcastState, openMic, isMonitor, screenCropOn, chooseScreenRegion, setScreenCrop } from './media.js';
+import { cropSupported } from './crop.js';
 
 export function initStage() {
   const S = app.settings;
@@ -154,7 +155,7 @@ export function initStage() {
       items.push({ key: id + ':cam', name: p.name + (p.role === 'teacher' && app.mode === 'lesson' ? ' · 선생님' : ''), stream: md.cam || null,
         video: !!md.cam?.getVideoTracks().length && ps.cam !== false, micOff: ps.mic === false, daw: !!md.daw, remote: true });
     }
-    if (media.screen) items.push({ key: 'me:screen', name: '내 화면 (공유 중)', stream: media.screen, screen: true, local: true });
+    if (media.screen) items.push({ key: 'me:screen', name: '내 화면 (공유 중)', stream: media.screenView || media.screen, screen: true, local: true });
     if (previewTrack !== media.cam) { previewTrack = media.cam; preview = media.cam ? new MediaStream([media.cam]) : null; }
     items.push({ key: 'me:cam', name: `${app.me?.name || '나'} (나)`, stream: preview, video: !!media.cam && media.camOn, micOff: !media.micOn || !media.mic, mirror: true, local: true, daw: !!media.daw });
 
@@ -252,6 +253,8 @@ export function initStage() {
     if (!media.screen) return startScreen();
     menu(btnScreen, [
       { label: '다른 창·화면으로 바꾸기', hint: '끊김 없이', icon: 'screen', onClick: startScreen },
+      ...(isMonitor() && cropSupported() ? [{ label: screenCropOn() ? '공유 영역 바꾸기' : '영역 고르기 (일부만 공유)', hint: 'Logic+플러그인', icon: 'crop', onClick: chooseScreenRegion }] : []),
+      ...(screenCropOn() ? [{ label: '전체 화면 보이기', icon: 'screen', onClick: () => setScreenCrop(null) }] : []),
       { label: '화면 공유 중지', icon: 'stop', danger: true, onClick: stopScreen },
     ]);
   };

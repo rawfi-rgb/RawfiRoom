@@ -7,7 +7,7 @@ export const store = {
 const DEFAULTS = {
   audioKbps: 510, instrumentMode: false, hd: true, headphones: null,
   camId: '', micId: '', dawId: '', outId: '',
-  voiceVol: 1, dawVol: 1, micCh: 'both', micGain: 0,
+  voiceVol: 1, dawVol: 1, micCh: 'both', micGain: 0, screenCrop: null,
   inst: 'piano', synthVol: 0.8, reverb: 0.18,
   midiInputs: null, midiOut: '',
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
@@ -105,6 +105,7 @@ const P = {
   score: '<path d="M3 7h18M3 11h18M3 15h10M17 18V8M15 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0"/>',
   quaver: '<path d="M9 18V5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/>',
   pointer: '<path d="M5 3l14 7.5-6.2 1.7L10 19z"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
   flag: '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>',
   note: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/>',
   keys: '<path d="M3 5h18v14H3zM9 13v6M15 13v6M7.5 5v8h3V5M13.5 5v8h3V5"/>',
