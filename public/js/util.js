@@ -13,6 +13,7 @@ const DEFAULTS = {
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
   penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, focus: false, tab: 'score', noteFont: 18,
   jamLowLatency: false, metroVol: 0.7, barAdj: 0,
+  jamJb: 0, outBuf: 'auto', // 버퍼 크기: 수신 지터 버퍼 최소값(ms, 0=가장 작게), 내 기기 출력 버퍼('auto'|0|10|20|40 ms)
   view: 'logic', ratio: 'fill', look: 'natural', smooth: 0, autoLight: true,
 };
 

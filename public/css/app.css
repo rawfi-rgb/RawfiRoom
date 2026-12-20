@@ -957,3 +957,7 @@ body.score-full-on .panel { container-type: normal; }
 .sono-vals > .btn { align-self: flex-start; }
 .badge.ok { color: var(--ok); }
 
+/* 합주 탭 버퍼 크기 */
+.buf-box .field { margin-bottom: 12px; }
+.buf-box .select { max-width: 280px; }
+.buf-box .btn.sm { margin-left: 6px; }

@@ -191,6 +191,30 @@ export function initJam(pane) {
     app.rtc.renegotiate();
     toast(e.target.checked ? '저지연 합주 모드 ON — 오디오 10ms 프레임, 영상 화질을 낮춰 대역폭을 오디오에 몰아줘요' : '저지연 합주 모드 OFF');
   } });
+  // ── 버퍼 크기 ──
+  const JB = [[0, '가장 작게 (자동)'], [10, '10ms'], [20, '20ms'], [40, '40ms'], [80, '80ms (아주 안정)']];
+  const jbSel = h('select', { class: 'select', onchange: () => {
+    setSetting('jamJb', +jbSel.value); app.rtc?.applyRecvBuffer();
+    toast(`수신 버퍼 ${+jbSel.value ? jbSel.value + 'ms 이상' : '가장 작게'} — 바로 적용돼요`);
+  } }, ...JB.map(([v, t]) => h('option', { value: v, selected: v === (+S.jamJb || 0) }, t)));
+  const OB = [['auto', '자동 (합주면 가장 작게)'], ['0', '가장 작게'], ['10', '10ms'], ['20', '20ms'], ['40', '40ms (끊김 방지)']];
+  const curOb = String(S.outBuf ?? 'auto');
+  const obNote = h('span', { class: 'muted small block' });
+  const paintOb = () => {
+    const changed = String(S.outBuf ?? 'auto') !== curOb;
+    obNote.replaceChildren(`지금 ${Math.round(outLat())}ms. `, changed
+      ? h('span', {}, '방에 다시 들어오면 적용돼요 ', h('button', { class: 'btn sm primary', onclick: () => { location.href = `${location.pathname}?re=${Date.now()}#go`; } }, '지금 다시 입장'))
+      : '바꾸면 방에 다시 들어올 때 적용돼요.');
+  };
+  const obSel = h('select', { class: 'select', onchange: () => { setSetting('outBuf', obSel.value); paintOb(); } },
+    ...OB.map(([v, t]) => h('option', { value: v, selected: v === String(S.outBuf ?? 'auto') }, t)));
+  paintOb(); setInterval(paintOb, 3000);
+  const bufBox = h('div', { class: 'buf-box' },
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, '수신 버퍼 (상대 소리 받는 쪽)'), jbSel,
+      h('span', { class: 'muted small block' }, '작을수록 지연이 줄고, 클수록 와이파이·먼 거리에서도 소리가 덜 끊겨요. 끊기거나 지글거리면 한 단계씩 올리세요.')),
+    h('label', { class: 'field' }, h('span', { class: 'field-label' }, '내 기기 출력 버퍼 (메트로놈·건반·마디 싱크 소리)'), obSel, obNote),
+    h('p', { class: 'muted small' }, 'Logic·오디오 인터페이스 버퍼(64~128)는 Logic Pro › 설정 › 오디오에서, SonoBus 버퍼는 SonoBus 앱의 Jitter Buffer에서 바꿔요.'));
+
   const tapTimes = [];
   const tapBtn = h('button', { class: 'btn', onclick: () => {
     const t = performance.now();
@@ -222,6 +246,7 @@ export function initJam(pane) {
         h('li', {}, '내 악기 소리는 오디오 인터페이스 다이렉트 모니터로 듣기 (내 소리 지연 0)'),
         h('li', {}, 'Logic Pro: 오디오 I/O 버퍼 64~128 샘플, 48kHz, "I/O 안전 버퍼" 끄기'),
         h('li', {}, '다른 탭·클라우드 동기화·영상 스트리밍 끄기'))),
+    sec('버퍼 크기', true, bufBox),
     sec('② 동기 메트로놈 (양쪽에서 같은 순간에 울림)', true,
       h('div', { class: 'row wrap' }, h('label', { class: 'row tight' }, 'BPM', bpmIn), tapBtn, beatsSel, h('span', { class: 'spacer' }), startBtn),
       dots,

@@ -2,6 +2,14 @@
 import { app, emit, toast } from './util.js';
 
 // 저지연 오디오(Opus 10ms 프레임): 합주 모드이거나 Logic(DAW) 실시간 공유 중일 때
+// 수신(지터) 버퍼 최소값. 브라우저는 네트워크가 흔들리면 이보다 크게 잡지만, 이보다 작게는 안 잡아요
+export function setRecvBuffer(r) {
+  const ms = Math.max(0, Math.min(1000, +app.settings.jamJb || 0));
+  try {
+    if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms;
+    else if ('playoutDelayHint' in r) r.playoutDelayHint = ms / 1000;
+  } catch {}
+}
 export const lowLatAudio = () => !!(app.settings.jamLowLatency || app.dawLive);
 
 // Opus를 스테레오·최대 비트레이트·FEC·DTX 꺼짐으로 설정 (음악용)
@@ -186,11 +194,8 @@ export class RTC {
 
   onTrack(p, e) {
     const st = e.streams[0] || new MediaStream([e.track]);
-    // 지터 버퍼 최소화 → 체감 지연 감소
-    try {
-      if ('jitterBufferTarget' in e.receiver) e.receiver.jitterBufferTarget = 0;
-      else if ('playoutDelayHint' in e.receiver) e.receiver.playoutDelayHint = 0;
-    } catch {}
+    // 수신 버퍼: 합주 탭에서 고른 최소값 (0 = 가장 작게 → 체감 지연 감소)
+    if (e.track.kind === 'audio') setRecvBuffer(e.receiver);
     p.rstreams.set(st.id, st);
     st.onremovetrack = () => { if (!st.getTracks().length) p.rstreams.delete(st.id); this.emitMedia(p); };
     e.track.onunmute = () => this.emitMedia(p);
@@ -305,6 +310,10 @@ export class RTC {
       try { p.pc.restartIce(); } catch {}
       for (const rec of p.senders.values()) this.tune(rec.s, rec.kind);
     }
+  }
+
+  applyRecvBuffer() {
+    for (const p of this.peers.values()) for (const r of p.pc.getReceivers()) if (r.track?.kind === 'audio') setRecvBuffer(r);
   }
 
   async pollStats() {

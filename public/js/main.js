@@ -316,8 +316,10 @@ async function join(roomId, name, hostKey, wantMode) {
   $('#room').hidden = false;
   document.title = `RawfiRoom · ${roomId}`;
 
-  // 합주에선 가능한 가장 작은 출력 버퍼 요청
-  try { app.ctx = new AudioContext({ latencyHint: wantMode === 'jam' || app.settings.jamLowLatency ? 0 : 'interactive', sampleRate: 48000 }); }
+  // 출력 버퍼: 합주 탭에서 고른 크기, 자동이면 합주에선 가능한 가장 작게
+  const ob = app.settings.outBuf;
+  const hint = ob === 'auto' || ob == null ? (wantMode === 'jam' || app.settings.jamLowLatency ? 0 : 'interactive') : (+ob || 0) / 1000;
+  try { app.ctx = new AudioContext({ latencyHint: hint, sampleRate: 48000 }); }
   catch { app.ctx = new AudioContext({ latencyHint: 'interactive' }); }
   app.ctx.resume();
   addEventListener('pointerdown', () => { if (app.ctx.state !== 'running') app.ctx.resume(); }, { capture: true });
