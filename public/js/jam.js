@@ -82,7 +82,7 @@ export function initJam(pane) {
   on('remote-media', ({ id, media }) => { remote.set(id, media); setTimeout(syncRoutes, 0); });
   function syncRoutes() {
     const active = barActive(), want = new Map();
-    if (active) for (const md of remote.values()) for (const k of ['cam', 'daw']) {
+    if (active && !app.sono?.on()) for (const md of remote.values()) for (const k of ['cam', 'daw']) {
       const s = md[k];
       if (s && s.getAudioTracks().length) want.set(s.id, { s, k });
     }
@@ -95,7 +95,7 @@ export function initJam(pane) {
       routes.set(sid, { src, delay, gain });
     }
     // 실시간 재생(audio 요소)은 마디 싱크 중 음소거 (WebAudio로 지연 재생)
-    for (const el of document.querySelectorAll('audio.remote-audio')) el.muted = active;
+    for (const el of document.querySelectorAll('audio.remote-audio')) el.muted = active || !!app.sono?.on(); // SonoBus 모드면 소리는 SonoBus로
     updateDelay(true);
   }
   function updateDelay(force) {
@@ -111,6 +111,7 @@ export function initJam(pane) {
 
   // 원격 MIDI: 마디 싱크면 보낸 순간 + N마디 시점에 재생 (타임스탬프 기반이라 매우 정확)
   app.jam = {
+    barActive,
     remoteDelay(d) {
       if (!barActive() || d.ts == null) return 0;
       const j = st();
@@ -205,6 +206,7 @@ export function initJam(pane) {
   const sec = (title, open, ...kids) => h('details', { class: 'fold', open }, h('summary', {}, title), h('div', { class: 'fold-body' }, ...kids));
   const leadNote = h('p', { class: 'muted small student-only' }, '메트로놈 시작·합주 방식은 선생님이 정해요. 볼륨과 미세 보정은 내 기기에서만 바뀌어요.');
   pane.append(h('div', { class: 'pane-scroll' },
+    app.sono?.card(),
     h('div', { class: 'card lat-card' },
       h('div', { class: 'row between' }, h('b', {}, '지금 연결의 합주 가능도'), gradeBadge),
       h('div', { class: 'row lat-row' }, bigLat, h('div', {}, h('div', { class: 'small' }, '오디오 단방향 예상 지연'), latSub)),
@@ -253,7 +255,7 @@ export function initJam(pane) {
       h('ul', { class: 'tips' },
         h('li', {}, h('b', {}, 'SonoBus'), ' (무료) — Mac·iPad 앱 + Logic Pro AU 플러그인. 압축 없는 PCM 전송 가능, 국내 유선 기준 약 15~30ms.'),
         h('li', {}, h('b', {}, 'JackTrip / Jamulus'), ' — 무손실·초저지연 합주 전용.'),
-        h('li', {}, 'RawfiRoom은 그대로 켜두고 영상·악보·가사·건반 표시용으로 쓰고, 오디오만 전용 앱으로 보내면 둘의 장점을 함께 쓸 수 있어요 (이때 RawfiRoom 마이크는 꺼두세요).')),
+        h('li', {}, '맨 위 "SonoBus 함께 쓰기"에서 방 전용 그룹 이름·비밀번호를 받고 SonoBus 모드를 켜면, 영상·악보·건반은 RawfiRoom에서, 소리는 SonoBus로 들어요.')),
       h('p', { class: 'muted small' }, '참고: 빛의 속도와 인터넷 경로 때문에 서울–부산도 왕복 약 10ms가 기본으로 들어가요. 사람은 보통 단방향 25~30ms 이하면 같은 공간처럼 느껴요.')),
   ));
 

@@ -137,9 +137,10 @@ export function initStage() {
     for (const [k, el] of audios) if (!want.has(k) || el.srcObject !== want.get(k).s) { el.srcObject = null; el.remove(); audios.delete(k); }
     for (const [k, { s, kind }] of want) {
       if (audios.has(k)) continue;
-      const el = h('audio', { autoplay: true, class: 'remote-audio', 'data-kind': kind === 'daw' ? 'daw' : 'cam' });
+      const el = h('audio', { autoplay: true, class: 'remote-audio', 'data-kind': kind === 'daw' ? 'daw' : 'cam', 'data-src': kind });
       el.srcObject = s;
       el.volume = kind === 'daw' ? S.dawVol : S.voiceVol;
+      if (app.sono?.on() && kind !== 'screen') el.muted = true; // SonoBus 모드: 소리는 SonoBus로 (화면 공유 소리는 그대로)
       if (S.outId && el.setSinkId) el.setSinkId(S.outId).catch(() => {});
       document.body.append(el);
       el.play().catch(() => toast('소리를 켜려면 눌러주세요', { timeout: 0, actions: [{ label: '소리 켜기', fn: () => { for (const a of audios.values()) a.play().catch(() => {}); app.ctx?.resume(); } }] }));

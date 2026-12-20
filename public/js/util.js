@@ -8,7 +8,7 @@ const DEFAULTS = {
   audioKbps: 510, instrumentMode: false, hd: true, headphones: null,
   camId: '', micId: '', dawId: '', outId: '',
   voiceVol: 1, dawVol: 1, micCh: 'both', micGain: 0, screenCrop: null,
-  inst: 'piano', synthVol: 0.8, reverb: 0.18,
+  inst: 'grand', synthVol: 0.8, reverb: 0.18,
   midiInputs: null, midiOut: '',
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
   penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, focus: false, tab: 'score', noteFont: 18,

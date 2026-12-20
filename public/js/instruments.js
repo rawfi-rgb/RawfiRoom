@@ -4,18 +4,21 @@ import { media } from './media.js';
 import { Keyboard, Fretboard, noteName } from './keyboard.js';
 import { INSTRUMENTS } from './synth.js';
 import { uploadFile, addFileRecord } from './files.js';
+import { initPianos } from './pianos.js';
 
 const KEYMAP = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16 };
 
 // 내 가상악기: 브라우저는 Logic 플러그인(AU)을 직접 못 열어서,
 // 노트를 Mac의 가상 MIDI 포트(IAC 드라이버)로 Logic에 보내고 → Logic의 내 가상악기가 연주 → Logic 공유로 상대에게 들림
 const VI = { id: 'logic', name: '내 가상악기 (Logic)', emoji: '🎛' };
-const ALL_INST = [...INSTRUMENTS, VI];
 
 export function initInstruments(pane) {
   const S = app.settings, synth = app.synth, midi = app.midi;
   const vi = () => S.inst === 'logic';
   synth.setVolume(S.synthVol); synth.setReverb(S.reverb);
+  // 샘플 피아노(고음질 그랜드·내 피아노·상대가 보낸 피아노)
+  const pianos = initPianos({ synth, midi, setupVI: () => setupVI(), onList: () => renderInstLists() });
+  const allInst = () => [...INSTRUMENTS, ...pianos.items(), VI];
 
   // ── 노트 라우팅 ──────────────────────────────
   const rec = { on: false, t0: 0, ev: [] };
@@ -55,7 +58,7 @@ export function initInstruments(pane) {
     const src = 'p' + from;
     if (d.t === 'midi') {
       // 가상악기 모드: 상대 연주도 내 Logic 가상악기로 (내장 소리 대신)
-      if (!vi() && S.remoteToSynth && d.s !== false) d.on ? synth.noteOn(src, d.n, d.v, d.inst === 'logic' ? 'piano' : d.inst || S.inst) : synth.noteOff(src, d.n);
+      if (!vi() && S.remoteToSynth && d.s !== false) d.on ? synth.noteOn(src, d.n, d.v, pianos.mapRemote(d.inst || S.inst)) : synth.noteOff(src, d.n);
       if (!d.on) synth.noteOff(src, d.n);
       if (S.remoteToMidiOut || vi()) midi.noteOut(d.n, d.v, d.on);
       light(d.n, 'peer', d.on);
@@ -76,9 +79,7 @@ export function initInstruments(pane) {
   const rangeLbl = h('span', { class: 'range-lbl' }, '');
   const pedal = h('button', { class: 'chip', title: '서스테인 페달 (Space)', onclick: () => localCC(64, pedal.classList.contains('active') ? 0 : 127, 'touch') }, '페달');
   const setPedalUI = o => pedal.classList.toggle('active', o);
-  const instSel = h('select', { class: 'select sm', title: '가상악기', onchange: () => setInst(instSel.value) },
-    ...INSTRUMENTS.map(i => h('option', { value: i.id, selected: i.id === S.inst }, i.name)),
-    h('option', { value: 'logic', selected: S.inst === 'logic' }, '🎛 내 가상악기 (Logic)'));
+  const instSel = h('select', { class: 'select sm', title: '가상악기', onchange: () => setInst(instSel.value) });
   const midiDot = h('span', { class: 'midi-dot', title: 'MIDI 신호' });
   const viewSeg = h('div', { class: 'seg sm' },
     h('button', { class: 'seg-btn', 'data-v': 'keys', onclick: () => setView('keys') }, '건반'),
@@ -135,6 +136,7 @@ export function initInstruments(pane) {
     if (id !== 'logic' && was === 'logic') midi.panicOut();
     setSetting('inst', id); instSel.value = id;
     for (const c of instGrid.children) c.classList.toggle('active', c.dataset.id === id);
+    pianos.ensure(id); // 샘플 피아노면 미리 불러오기
     if (id === 'logic') synth.allOff('me');
     if (id === 'logic' && was !== 'logic') setupVI();
   }
@@ -170,9 +172,16 @@ export function initInstruments(pane) {
   }
 
   // ── 악기·MIDI 탭 ─────────────────────────────
-  const instGrid = h('div', { class: 'inst-grid' }, ...ALL_INST.map(i =>
-    h('button', { class: 'inst-card' + (i.id === S.inst ? ' active' : ''), 'data-id': i.id, onclick: () => setInst(i.id) },
+  const instGrid = h('div', { class: 'inst-grid' });
+  // 악기 목록 (내 피아노·상대 피아노가 생기거나 없어지면 다시 그림)
+  function renderInstLists() {
+    const list = allInst();
+    if (!list.some(i => i.id === S.inst) && ['mine', 'peer-mine'].includes(S.inst)) setSetting('inst', 'grand');
+    instSel.replaceChildren(...list.map(i => h('option', { value: i.id, selected: i.id === S.inst }, i.id === 'logic' ? '🎛 ' + i.name : i.name)));
+    instGrid.replaceChildren(...list.map(i => h('button', { class: 'inst-card' + (i.id === S.inst ? ' active' : ''), 'data-id': i.id, onclick: () => setInst(i.id) },
       h('span', { class: 'inst-emoji' }, i.emoji), h('span', {}, i.name))));
+  }
+  renderInstLists();
 
   const slider = (label, key, min, max, step, apply) => {
     const out = h('span', { class: 'muted small' }, Math.round(S[key] * 100) + '%');
@@ -278,6 +287,7 @@ export function initInstruments(pane) {
       slider('리버브', 'reverb', 0, 0.6, 0.01, v => synth.setReverb(v)),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: panic }, h('span', { html: icon('panic', 16) }), '모든 음 끄기'),
         h('span', { class: 'muted small' }, '단축키: A~; 연주 · Z/X 옥타브 · Space 페달'))),
+    sec('내 피아노 만들기 (Logic 가상악기 샘플링)', false, pianos.section()),
     sec('연주 공유 방식', true,
       tOnly(toggle('상대 기기에서 내장 악기로 소리내기', 'letPeerSynth', 'Logic 소리를 DAW 오디오로 보내는 중이면 끄세요 (이중 재생 방지). 건반 표시는 그대로 보여요.')),
       toggle('상대 연주를 내장 악기로 듣기', 'remoteToSynth'),

@@ -946,3 +946,20 @@ body.score-full-on .panel { container-type: normal; }
 .crop-box i[data-c=sw] { left: -8px; bottom: -8px; cursor: nesw-resize; }
 .crop-box i[data-c=se] { right: -8px; bottom: -8px; cursor: nwse-resize; }
 .crop-box[hidden], .crop-shade[hidden] { display: none; }
+
+/* SonoBus 연동 카드 */
+.sono-card { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.sono-card .fold { margin-top: 6px; }
+.sono-vals { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.sono-val { display: flex; align-items: center; gap: 8px; }
+.sono-val .muted { min-width: 64px; }
+.sono-val code { flex: 1; padding: 6px 10px; border-radius: 8px; background: var(--panel3); font-size: 14px; user-select: all; }
+.sono-vals > .btn { align-self: flex-start; }
+.badge.ok { color: var(--ok); }
+
+/* 내 피아노 만들기 */
+.pianos { display: flex; flex-direction: column; gap: 10px; }
+.pianos .vi-steps button { margin-top: 4px; }
+.smp-bar { margin: 0; height: 8px; }
+.smp-bar i { background: var(--accent); }
+.smp-info { padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); display: flex; flex-direction: column; gap: 6px; }

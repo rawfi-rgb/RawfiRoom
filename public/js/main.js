@@ -11,6 +11,7 @@ import { initStage } from './stage.js';
 import { initPointer } from './pointer.js';
 import { initInstruments } from './instruments.js';
 import { initJam } from './jam.js';
+import { initSonobus } from './sonobus.js';
 import { initScore } from './score.js';
 import { initNotes } from './notes.js';
 import { initFiles } from './files.js';
@@ -385,6 +386,7 @@ async function join(roomId, name, hostKey, wantMode) {
   initClock();
   initRecorder();
   initPointer();
+  initSonobus();
   initStage();
   initInstruments(pane('inst'));
   initJam(pane('jam'));

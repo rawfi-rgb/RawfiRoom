@@ -1,6 +1,7 @@
 // 브라우저 내장 가상악기 (Web Audio). 네트워크로는 MIDI만 오가서 지연·음질 손실이 거의 없음.
 export const INSTRUMENTS = [
-  { id: 'piano', name: '그랜드 피아노', emoji: '🎹' },
+  { id: 'grand', name: '그랜드 피아노 (고음질)', emoji: '🎹' },
+  { id: 'piano', name: '피아노 (가벼운 합성음)', emoji: '🎼' },
   { id: 'epiano', name: '일렉트릭 피아노', emoji: '✨' },
   { id: 'guitar', name: '어쿠스틱 기타', emoji: '🎸' },
   { id: 'nylon', name: '나일론 기타', emoji: '🪕' },
@@ -29,6 +30,7 @@ export class Synth {
     const shelf = ctx.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 5000; shelf.gain.value = -3;
     this.gtr.connect(shelf); shelf.connect(this.bus);
 
+    this.samplers = {}; this.onNeed = null; // 샘플 악기 (sampler.js): grand, mine, peer-mine
     this.voices = new Map(); this.sus = new Map(); this.held = new Map(); this.ks = new Map();
     this.waves = {
       piano: this.wave([0, 1, 0.55, 0.32, 0.2, 0.12, 0.08, 0.05, 0.035, 0.02, 0.012]),
@@ -107,7 +109,34 @@ export class Synth {
     };
   }
 
+  // 샘플 악기: 아직 준비 안 됐으면 다른 샘플 → 합성 피아노 순으로 대신 (준비는 onNeed로 요청)
+  sampled(inst) {
+    const order = inst === 'grand' ? ['grand'] : [inst, 'grand'];
+    for (const id of order) { const s = this.samplers[id]; if (s?.ready) return s; }
+    this.onNeed?.(inst);
+    return null;
+  }
+  playSample(s, note, vel) {
+    const ctx = this.ctx, t = ctx.currentTime, { z, gain } = s.pick(note, vel);
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = z.buf; src.playbackRate.value = Math.pow(2, (note - z.n) / 12);
+    g.gain.value = gain;
+    let last = src;
+    if (s.tone) { // 한 세기만 녹음된 샘플: 약하게 칠수록 어둡게
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.4;
+      lp.frequency.value = 700 + Math.pow(vel / 127, 2) * 16000;
+      src.connect(lp); last = lp;
+    }
+    last.connect(g); g.connect(this.bus); src.start(t);
+    return this.stopper(g, [src], 0.32);
+  }
+
   make(inst, note, vel) {
+    if (inst === 'grand' || inst === 'mine' || inst === 'peer-mine') {
+      const s = this.sampled(inst);
+      if (s) return this.playSample(s, note, vel);
+      inst = 'piano';
+    }
     const ctx = this.ctx, t = ctx.currentTime, f = mtof(note), vn = vel / 127;
     const g = ctx.createGain();
     switch (inst) {
