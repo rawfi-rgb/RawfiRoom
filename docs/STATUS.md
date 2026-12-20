@@ -22,13 +22,14 @@
 | `beauty.js` | 내 영상 보정 (보내는 영상에 밝기·색감·피부 보정) |
 | `crop.js` | 영역 공유 (전체 화면 중 고른 부분만 잘라 보내기, 영역 고르기 창) |
 | `sonobus.js` | SonoBus 연동 카드·그룹 정보·SonoBus 모드 |
-| `sampler.js` · `pianos.js` | 샘플 악기 엔진(그랜드·내 피아노), Logic 자동 샘플링, Opus 압축·공유 |
+| `sampler.js` · `pianos.js` | 고음질 그랜드 피아노(샘플 엔진·불러오기), 샘플은 `public/samples/grand` |
 | `pointer.js` | 공유 화면 위 가리키기(⇧P)·표시하기(⇧D) |
 | `quick.js` | 단축키, ⌘K, 단축키 탭 |
 | `tools/setup-mac.sh` | 새 맥 한 줄 설치 + Dock 앱 |
 | `tools/lesson-assistant.gs` | 레슨 비서용 Google 문서 기록 Apps Script (템플릿) |
 
 ## 최근 작업
+- 2026-12-20 '내 피아노 직접 샘플링'은 너무 번거로워서 없앰. 대신 고음질 그랜드를 직접 만들어 우리 서버에 넣음: Salamander Grand Piano V3(Yamaha C5, CC-BY 3.0, sfzinstruments/SalamanderGrandPiano) 30음 × 세기 3단계(v5/v10/v15) → 32kHz·3.5~7초·AAC 128k, `public/samples/grand/<midi>-<층>.m4a` 90개 약 5MB (+CREDITS.txt). 각 샘플의 실제 크기(RMS)로 세기 층 경계를 dB 보간해서 벨로시티 1~127이 매끄럽게 커짐. 메모리: Mac 3단계 약 110MB, iPad 등은 2단계. 외부 사이트(tonejs) 의존 없앰
 - 2026-12-20 Logic·지연 한계 해결 3가지: ① SonoBus 연동(sonobus.js, 합주 탭 맨 위 카드): 방마다 그룹 이름 `rawfi-<방코드>`·비밀번호(Y 'sono')를 양쪽에 보여주고 복사, 선생님용 Logic Stereo Out에 SonoBus AU 넣기·레슨생 앱 안내, 'SonoBus 모드'(모두에게 적용)를 켜면 RawfiRoom 상대 목소리·Logic 소리를 꺼서 이중 재생 방지(화면 공유 소리·녹화는 그대로) ② 내 피아노(pianos.js·sampler.js, 악기 탭): IAC로 A0~C8 단3도 간격 × 세기 2~3단계를 자동으로 쳐서 BlackHole로 녹음(타이밍은 AudioWorklet이 세서 Chrome이 뒤에 있어도 정확) → Opus(WebCodecs)로 압축해 IndexedDB 보관(60개 ≈ 5MB) → 자료함 서버로 올려 Y 'instr'로 공유 → 상대 기기에서 '<이름>의 피아노'로 바로 재생(네트워크 왕복 없음). 상대가 'mine'을 치면 내 쪽은 'peer-mine'으로 재생, 없으면 그랜드로 대신 ③ 고음질 그랜드 피아노(Salamander V3, CC-BY, tonejs.github.io에서 처음 한 번 받아 Cache API 보관, 음역별로 잘라 메모리 약 70MB, 세기에 따라 밝기 필터)를 기본 악기로. 예전 합성 피아노는 '피아노 (가벼운 합성음)'
 - 2026-12-09 영역 공유(crop.js): 창 공유는 Logic 플러그인 창(따로 뜬 창)이 빠짐 → 전체 화면 공유 후 '영역 고르기'(공유 버튼 메뉴·공유 시작 안내)로 네모를 그리면 그 부분만 잘라서 보냄. 자를 땐 원본을 최대 4K로 받아 선명하게, 보낼 땐 1080p 이하. 고른 영역은 저장돼 다음 전체 화면 공유에도 자동 적용. Chrome 전용(MediaStreamTrackProcessor). media.screenView = 내 미리보기(잘라낸 화면)
 - 2026-12-09 마이크 입력 채널·게인 (설정 › 오디오 입력): 오디오 인터페이스(UAD Apollo 등) 입력 1에만 마이크가 있으면 브라우저가 '왼쪽만 소리 있는 스테레오'로 받아 상대에게 절반 크기·한쪽 귀로 가던 문제 → 입력 채널(그대로·입력 1만·입력 2만·1+2 합침, 모노를 양쪽으로), 입력 게인 0~+24dB(-3dBFS 위만 부드럽게 눌러 넘침 방지). 한쪽 입력에만 소리가 있으면 설정 탭에서 안내 + 한 번에 바꾸기. 설정이 기본값이면 처리 없이 원래 트랙 그대로(media.micRaw = 원본, media.mic = 보내는 트랙)
@@ -62,6 +63,5 @@
 - [ ] 마이크 입력 채널·게인: 로컬은 가짜 스테레오 신호로만 확인. 실제 Apollo(입력 1 마이크)로 레슨생 쪽 크기·양쪽 귀 확인 필요
 - [ ] 영역 공유: 로컬은 가짜 2560×1440 캔버스 화면과 두 탭으로만 확인. 실제 아이맥 5K 전체 화면+Logic 플러그인 창으로 선명도·CPU 확인 필요
 - [ ] SonoBus: 실제 SonoBus 앱·Logic AU 플러그인으로 연결·지연 확인 필요 (로컬은 그룹 정보·모드 동기화만 확인)
-- [ ] 내 피아노: 실제 Logic+IAC+BlackHole로 30음 전체 샘플링 확인 필요 (로컬은 가짜 Logic 3음×2단계로 녹음·압축·공유·상대 재생 확인). Safari(iPad)에서 Opus 풀기(AudioDecoder) 되는지 확인 필요 — 안 되면 그랜드로 대신 연주
-- [ ] 그랜드 피아노 샘플은 외부(tonejs.github.io)에서 받음 → 그 사이트가 바뀌면 public/samples로 옮겨야 함
+- [ ] 그랜드 피아노: 실제 iPad Safari에서 불러오기(AAC 디코딩)·메모리 확인 필요
 - [ ] 에코·같이 듣기·다운로드는 로컬 두 탭으로만 확인. 실제 아이맥 스피커+레슨생 기기로 확인 필요

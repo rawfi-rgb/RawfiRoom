@@ -30,7 +30,7 @@ export class Synth {
     const shelf = ctx.createBiquadFilter(); shelf.type = 'highshelf'; shelf.frequency.value = 5000; shelf.gain.value = -3;
     this.gtr.connect(shelf); shelf.connect(this.bus);
 
-    this.samplers = {}; this.onNeed = null; // 샘플 악기 (sampler.js): grand, mine, peer-mine
+    this.samplers = {}; this.onNeed = null; // 샘플 악기 (sampler.js): grand
     this.voices = new Map(); this.sus = new Map(); this.held = new Map(); this.ks = new Map();
     this.waves = {
       piano: this.wave([0, 1, 0.55, 0.32, 0.2, 0.12, 0.08, 0.05, 0.035, 0.02, 0.012]),
@@ -109,10 +109,10 @@ export class Synth {
     };
   }
 
-  // 샘플 악기: 아직 준비 안 됐으면 다른 샘플 → 합성 피아노 순으로 대신 (준비는 onNeed로 요청)
+  // 샘플 악기: 아직 준비 안 됐으면 합성 피아노로 대신 (준비는 onNeed로 요청)
   sampled(inst) {
-    const order = inst === 'grand' ? ['grand'] : [inst, 'grand'];
-    for (const id of order) { const s = this.samplers[id]; if (s?.ready) return s; }
+    const s = this.samplers[inst];
+    if (s?.ready) return s;
     this.onNeed?.(inst);
     return null;
   }
@@ -121,18 +121,12 @@ export class Synth {
     const src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = z.buf; src.playbackRate.value = Math.pow(2, (note - z.n) / 12);
     g.gain.value = gain;
-    let last = src;
-    if (s.tone) { // 한 세기만 녹음된 샘플: 약하게 칠수록 어둡게
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.4;
-      lp.frequency.value = 700 + Math.pow(vel / 127, 2) * 16000;
-      src.connect(lp); last = lp;
-    }
-    last.connect(g); g.connect(this.bus); src.start(t);
+    src.connect(g); g.connect(this.bus); src.start(t);
     return this.stopper(g, [src], 0.32);
   }
 
   make(inst, note, vel) {
-    if (inst === 'grand' || inst === 'mine' || inst === 'peer-mine') {
+    if (inst === 'grand') {
       const s = this.sampled(inst);
       if (s) return this.playSample(s, note, vel);
       inst = 'piano';

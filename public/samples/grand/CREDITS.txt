@@ -1,0 +1,9 @@
+Salamander Grand Piano V3 (Yamaha C5)
+Author: Alexander Holm — retuned version by Markus Fiedler, SFZ by kinwie
+Source: https://github.com/sfzinstruments/SalamanderGrandPiano
+License: Creative Commons Attribution 3.0 Unported (CC-BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+Changes for RawfiRoom: 30 notes (every minor third, A0–C8) at velocity layers
+v5 / v10 / v15 (files <midi>-1/2/3.m4a), resampled to 32 kHz, trimmed to
+3.5–7 s with a fade-out, and encoded as AAC 128 kbps.

@@ -957,9 +957,3 @@ body.score-full-on .panel { container-type: normal; }
 .sono-vals > .btn { align-self: flex-start; }
 .badge.ok { color: var(--ok); }
 
-/* 내 피아노 만들기 */
-.pianos { display: flex; flex-direction: column; gap: 10px; }
-.pianos .vi-steps button { margin-top: 4px; }
-.smp-bar { margin: 0; height: 8px; }
-.smp-bar i { background: var(--accent); }
-.smp-info { padding: 10px 12px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line)); display: flex; flex-direction: column; gap: 6px; }
