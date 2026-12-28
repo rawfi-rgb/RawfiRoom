@@ -1,7 +1,7 @@
 // 서버 연결 (WebSocket) + Yjs 공유 문서
 // - 참가자 id(cid)를 탭마다 고정 → 서버가 재시작·재배포돼도 같은 id로 돌아와 P2P 통화가 유지돼요.
 // - 방 문서를 이 기기(IndexedDB)에도 보관 → 서버 기록이 사라져도 다시 접속하면 자동 복원돼요.
-import * as Y from 'https://cdn.jsdelivr.net/npm/yjs@13.6.20/+esm';
+import * as Y from '/vendor/yjs/dist/yjs.mjs'; // 우리 서버에서 (CDN이 막혀도 열리게)
 export { Y };
 
 const b64e = u8 => {
@@ -30,6 +30,10 @@ export const kv = {
   },
   async set(k, v) {
     try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); }
+    catch {}
+  },
+  async del(k) {
+    try { const db = await idb(); await new Promise(res => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = res; }); }
     catch {}
   },
 };
@@ -92,6 +96,8 @@ export class Net {
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'welcome') {
+        // 서버가 서명된 선생님 키로 바꿔 줌 → 이 기기에 저장 (서버가 잠들어 기록을 잃어도 선생님으로 확인됨)
+        if (m.hostKey && this.hostKey) { this.hostKey = m.hostKey; try { localStorage.setItem('lr.host.' + this.roomId, JSON.stringify(m.hostKey)); } catch {} }
         Y.applyUpdate(this.doc, b64d(m.y), 'remote');
         this.ready = true; this.retry = 0;
         // 이 기기가 가진 기록(오프라인 편집·서버 재시작으로 사라진 내용)을 서버에 합침

@@ -1,9 +1,41 @@
 // 자료함: Logic 바운스(WAV/AIFF), MIDI, 악보 등 원본 파일을 무손실 그대로 주고받기
 import { app, h, icon, fmtBytes, fmtWhen, uid, toast, isTeacher, confirmDialog, emit, canLead } from './util.js';
 import { openRecording } from './recorder.js';
+import { kv } from './net.js';
 
 // 내가 올린 파일 원본을 기억해 둠 → 서버가 재시작돼 파일이 지워져도 상대가 요청하면 자동으로 다시 올려줌
 export const sentFiles = new Map();
+// 무료 서버는 잠들거나 다시 배포되면 올린 파일이 지워져요. 그래서 보낸 사람·받은 사람 기기(IndexedDB)에도
+// 사본을 둬서, 페이지를 새로 열어도 그 기기가 방에 들어오면 지워진 파일을 다시 올려 줘요.
+// 한 파일 300MB까지, 기기 전체 1GB까지 (오래된 것부터 지움)
+const CACHE_FILE_MAX = 300e6, CACHE_TOTAL_MAX = 1e9, CACHE_IDX = 'filecache.index';
+async function rememberFile(url, blob, name) {
+  sentFiles.set(url, blob);
+  if (!blob || blob.size > CACHE_FILE_MAX) return;
+  try {
+    const file = blob instanceof File ? blob : new File([blob], name || 'file', { type: blob.type });
+    let idx = ((await kv.get(CACHE_IDX)) || []).filter(x => x.url !== url);
+    idx.push({ url, size: file.size, ts: Date.now() });
+    let total = idx.reduce((n, x) => n + x.size, 0);
+    while (total > CACHE_TOTAL_MAX && idx.length > 1) { const old = idx.shift(); total -= old.size; await kv.del('file.' + old.url); }
+    await kv.set('file.' + url, file);
+    await kv.set(CACHE_IDX, idx);
+  } catch {}
+}
+async function localFile(url) {
+  if (sentFiles.has(url)) return sentFiles.get(url);
+  const f = await kv.get('file.' + url);
+  if (f) sentFiles.set(url, f);
+  return f || null;
+}
+// 지워진 파일을 내 사본으로 다시 올리고 자료함 주소를 바꿈 (여러 기기가 동시에 올리지 않게 바로 전에 다시 확인)
+async function reupload(oldUrl, file) {
+  const arr = app.doc.getArray('files');
+  if (!arr.toArray().some(f => f.url === oldUrl)) return null; // 이미 누가 다시 올림
+  const info = await uploadFile(file);
+  app.doc.transact(() => arr.toArray().forEach((f, i) => { if (f.url === oldUrl) { arr.delete(i, 1); arr.insert(i, [{ ...f, url: info.url }]); } }));
+  return info.url;
+}
 
 // 방을 나가지 않고 내려받기: 페이지 이동 없이 받아서 저장 (서버에서 지워졌으면 보낸 사람에게 다시 요청)
 const reshareWait = new Map();
@@ -17,7 +49,8 @@ export async function saveUrl(url, name, { retried = false } = {}) {
     if (res.status === 404) {
       t.remove();
       if (retried) return toast(`'${name}'을(를) 받을 수 없어요. 보낸 사람에게 다시 공유해 달라고 해 주세요.`, { kind: 'warn', timeout: 9000 });
-      if (sentFiles.has(url)) return saveBlob(sentFiles.get(url), name);
+      const mine = await localFile(url);
+      if (mine) { saveBlob(mine, name); reupload(url, mine).catch(() => {}); return; }
       if (!app.peers.size) return toast(`서버가 재시작되어 '${name}'이(가) 지워졌어요. 보낸 사람이 들어오면 다시 받을 수 있어요.`, { kind: 'warn', timeout: 9000 });
       const w = toast(`서버에서 지워진 파일이라 보낸 사람 기기에서 다시 받아오는 중… '${name}'`, { timeout: 0 });
       app.net.eph({ t: 'reshare-req', url });
@@ -35,7 +68,9 @@ export async function saveUrl(url, name, { retried = false } = {}) {
       if (total) msg.textContent = `'${name}' 받는 중… ${Math.round(got / total * 100)}%`;
     }
     t.remove();
-    saveBlob(new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' }), name);
+    const blob = new Blob(parts, { type: res.headers.get('content-type') || 'application/octet-stream' });
+    saveBlob(blob, name);
+    rememberFile(url, blob, name); // 서버가 잊어도 이 기기에서 다시 올릴 수 있게
   } catch (e) { t.remove(); toast(`받기 실패: ${name} (${e.message || e})`, { kind: 'warn' }); }
 }
 function saveBlob(blob, name) {
@@ -48,17 +83,29 @@ function saveBlob(blob, name) {
 export function initReshare() {
   app.net.on('eph', async m => {
     const d = m.d || {};
-    if (d.t === 'reshare-req' && sentFiles.has(d.url)) {
+    if (d.t === 'reshare-req') {
+      const file = await localFile(d.url);
+      if (!file) return;
+      await new Promise(r => setTimeout(r, Math.random() * 1500)); // 여러 기기가 가진 경우 한 곳만 올리게
       try {
-        const info = await uploadFile(sentFiles.get(d.url));
-        // 자료함 기록의 주소도 새 주소로
-        const arr = app.doc.getArray('files');
-        app.doc.transact(() => arr.toArray().forEach((f, i) => { if (f.url === d.url) { arr.delete(i, 1); arr.insert(i, [{ ...f, url: info.url }]); } }));
-        app.net.eph({ t: 'reshare', old: d.url, url: info.url }, m.from);
+        const url = await reupload(d.url, file);
+        const now = url || app.doc.getArray('files').toArray().find(f => f.name === file.name)?.url;
+        if (now) app.net.eph({ t: 'reshare', old: d.url, url: now }, m.from);
       } catch {}
     }
     if (d.t === 'reshare') reshareWait.get(d.old)?.(d.url);
   });
+  // 방에 들어오면: 자료함 파일 중 내 기기에 사본이 있는데 서버에서 지워진 것을 알아서 다시 올림
+  setTimeout(async () => {
+    for (const f of app.doc.getArray('files').toArray()) {
+      if (!f?.url || !(await kv.get('file.' + f.url).catch(() => null)) && !sentFiles.has(f.url)) continue;
+      const ok = await fetch(f.url, { method: 'HEAD' }).then(r => r.status !== 404).catch(() => true);
+      if (ok) continue;
+      await new Promise(r => setTimeout(r, Math.random() * 2000));
+      const file = await localFile(f.url);
+      if (file) await reupload(f.url, file).then(u => u && console.info('다시 올림:', f.name)).catch(() => {});
+    }
+  }, 4000 + Math.random() * 3000);
   // 방 안의 모든 '?dl=1' 다운로드 링크를 페이지 이동 없이 받기로
   document.addEventListener('click', e => {
     const a = e.target.closest?.('a[href*="?dl=1"]');
@@ -75,7 +122,7 @@ export function uploadFile(file, onProgress) {
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = e => e.lengthComputable && onProgress?.(e.loaded / e.total);
     x.onload = () => {
-      if (x.status === 200) { const info = JSON.parse(x.responseText); sentFiles.set(info.url, file); resolve(info); }
+      if (x.status === 200) { const info = JSON.parse(x.responseText); rememberFile(info.url, file, file.name); resolve(info); }
       else { try { reject(new Error(JSON.parse(x.responseText).error)); } catch { reject(new Error('업로드 실패')); } }
     };
     x.onerror = () => reject(new Error('네트워크 오류'));

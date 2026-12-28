@@ -172,6 +172,25 @@
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <dialog id="dlg" class="dlg"></dialog>
-  <script type="module" src="/js/main.js"></script>
+  <!-- 앱을 불러오지 못하면 검은 화면 대신 안내 (네트워크·확장 프로그램 차단 등) -->
+  <script>
+    (function () {
+      function fail(why) {
+        if (window.__rfBooted || document.getElementById('bootFail')) return;
+        var d = document.createElement('div');
+        d.id = 'bootFail';
+        d.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#0b0b0d;color:#eee;font:15px/1.6 -apple-system,system-ui,sans-serif;padding:24px;text-align:center';
+        d.innerHTML = '<div style="max-width:420px"><div style="font-size:20px;font-weight:700;margin-bottom:8px">RawfiRoom을 불러오지 못했어요</div>' +
+          '<div style="color:#aaa">네트워크가 느리거나 일부 주소가 막혀 있어요 (학교·회사 와이파이, 광고 차단 확장 프로그램 등). 새로고침해 보고, 그래도 안 되면 휴대폰 핫스팟 같은 다른 네트워크로 접속해 주세요.</div>' +
+          (why ? '<div style="color:#777;font-size:12px;margin-top:10px">' + String(why).replace(/[<>&]/g, '') + '</div>' : '') +
+          '<button onclick="location.reload()" style="margin-top:16px;padding:10px 18px;border-radius:10px;border:0;background:#ff3b4e;color:#fff;font-weight:600;font-size:15px">새로고침</button></div>';
+        document.body.appendChild(d);
+      }
+      window.__rfBootFail = fail;
+      // 첫 접속은 서버가 깨어나느라 30초쯤 걸릴 수 있어서 넉넉히 기다림
+      setTimeout(function () { fail('20초 안에 앱이 시작되지 않았어요'); }, 20000);
+    })();
+  </script>
+  <script type="module" src="/js/main.js" onerror="window.__rfBootFail && window.__rfBootFail('앱 파일을 받지 못했어요')"></script>
 </body>
 </html>

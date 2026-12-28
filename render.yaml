@@ -11,3 +11,6 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
+      # 선생님 키 서명용 비밀 값 (Render가 한 번 만들어 보관 · 저장소에는 값이 없음)
+      - key: HOST_SECRET
+        generateValue: true

@@ -29,6 +29,7 @@
 | `tools/lesson-assistant.gs` | 레슨 비서용 Google 문서 기록 Apps Script (템플릿) |
 
 ## 최근 작업
+- 2026-12-28 점검에서 나온 고칠 점 6가지: ① 같은 날 한 방에 두 학생(함께·이어서) → 요약이 첫 학생 대화방으로 가던 문제: 오늘 이 방에 들어온 레슨생을 선생님 기기(IndexedDB `students.<방>.<날짜>`)에 기록해 '학생:' 줄·대화방 선택 기준으로 씀 → 2명이면 고르기 창. course.info()의 학생도 지금 방에 있는 레슨생 기준 ② 입장 버튼: 카메라 권한·네트워크 점검 전에 누르면 새로고침되던 문제 → 입장 처리를 처음부터 연결, 카메라·마이크 준비만 최대 8초 기다림('이어서 하기' 중복 입장 방지) ③ 동명이인: 학생별 대화방 키를 '방코드|이름'으로, 다른 방·예전(방 없이) 저장한 같은 이름은 '이 링크 쓰기' 제안만 ④ 서버 재시작 뒤 파일: 보낸·받은 기기 IndexedDB에 사본(파일당 300MB, 전체 1GB) → 방에 들어오면 서버에서 지워진 자료를 자동으로 다시 올리고 주소 교체 ⑤ 선생님 권한: HOST_SECRET이 있으면 선생님 키 = HMAC(방 코드), 새 방 코드 마지막 3글자 = 서명 → 서버가 기록을 잃어도 아무 키(#t=)로 선생님이 못 됨. 예전 방은 예전처럼 + 선생님이 들어오면 서명 키로 자동 교체. /api/config에 hostSigned ⑥ jsDelivr 차단 → Yjs를 우리 서버 /vendor에서 제공(lib0 경로는 서버가 바꿔 줌, import map 안 씀), 앱을 20초 안에 못 띄우면 안내·새로고침
 - 2026-12-28 레슨 비서 학생별 대화방(archive.js): 학생마다 Claude 대화방 링크(https://claude.ai/ 만)를 선생님 기기 설정 `assistantLinks`(localStorage `lr.settings`)에만 저장 — Yjs·서버로 안 보냄, 레슨생 화면엔 안 보임. 수업 마치기·'레슨 비서에 보내기'에서 학생('학생:' 줄 기준)이 1명이면 그 대화방, 0명·여러 명이면 고르게 함, 링크가 없으면 그 자리에서 한 번 물어보고 저장(비우면 예전처럼 공용 주소/새 대화). 버튼을 누른 순간 요약 복사 + 창 열기(예전엔 수업 마치기에서 녹화 정리 뒤에 복사해서 새 창에 포커스가 넘어가 복사가 실패할 수 있었음). 수업 기록 메뉴·빠른 이동 '학생별 레슨 비서 대화방'에서 보기·바꾸기·지우기. Google 문서 자동 기록(assistantHook)·공용 주소(assistantUrl)는 그대로
 - 2026-12-20 합주 탭에 '버퍼 크기' 추가: 수신(지터) 버퍼 최소값 가장 작게/10/20/40/80ms (`jamJb`, receiver.jitterBufferTarget, 바로 적용), 내 기기 출력 버퍼 자동/가장 작게/10/20/40ms (`outBuf`, AudioContext latencyHint, 다시 입장하면 적용 · '지금 다시 입장' 버튼). 동료 뮤지션용 합주 안내 문서(Claude Docs) 작성
 - 2026-12-20 '내 피아노 직접 샘플링'은 너무 번거로워서 없앰. 대신 고음질 그랜드를 직접 만들어 우리 서버에 넣음: Salamander Grand Piano V3(Yamaha C5, CC-BY 3.0, sfzinstruments/SalamanderGrandPiano) 30음 × 세기 3단계(v5/v10/v15) → 32kHz·3.5~7초·AAC 128k, `public/samples/grand/<midi>-<층>.m4a` 90개 약 5MB (+CREDITS.txt). 각 샘플의 실제 크기(RMS)로 세기 층 경계를 dB 보간해서 벨로시티 1~127이 매끄럽게 커짐. 메모리: Mac 3단계 약 110MB, iPad 등은 2단계. 외부 사이트(tonejs) 의존 없앰
@@ -55,6 +56,10 @@
 - 2026-12-02 주차·날짜·이름 기록, 레슨 비서 Google 문서 연동, 막힌 네트워크 대응, 백업 복원
 
 ## 남은 일 / 확인 못 한 것
+- [ ] HOST_SECRET: render.yaml에 generateValue로 넣었지만 Render가 Blueprint 동기화를 안 하면 대시보드 Environment에 직접 넣어야 함. 확인: /api/config 의 hostSigned
+- [ ] 예전에 만든 방(서명 없는 코드)은 서버가 잠든 뒤 아무 키로 먼저 들어오면 선생님이 될 위험이 남음 → 학생마다 새 방 권장
+- [ ] 서버 첫 접속 30초(잠듦): 무료로는 앱에서 못 줄임. 선택지: Render Starter(유료) / 외부 핑(무료, Render 정책 확인 필요) / 다른 호스팅
+- [ ] PDF 악보 뷰어(pdf.js)는 아직 cdnjs — 막힌 네트워크에선 PDF만 안 열림(안내는 나옴)
 - [ ] 레슨 비서 학생별 대화방: Safari·iPad에서 '복사하고 열기' 뒤 클립보드에 요약이 들어 있는지 실제 확인 필요 (Chrome 계열 미리보기에서는 확인함)
 - [ ] 레슨 비서 자동 기록: 사용자가 Apps Script(`tools/lesson-assistant.gs`, 문서 ID가 채워진 사본은 맥북 iCloud `data/`에만 있음)를 배포하고 URL을 앱에 넣어야 함. claude.ai 레슨 비서 프로젝트에 Google 문서 "RawfiRoom 레슨 기록 (레슨 비서용)" 추가도 필요
 - [ ] TURN 중계: Cloudflare 등 무료 계정 키를 Render 환경 변수에 넣어야 함 (README 참고)

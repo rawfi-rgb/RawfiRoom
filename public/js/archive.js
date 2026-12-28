@@ -253,11 +253,23 @@ export function initArchive() {
   }
 
   // ── 레슨 비서 (선생님 전용, 내 기기에서만) ──
-  // 요약의 '학생:' 줄 — 학생별 대화방도 이 기준으로 찾음
+  // 오늘 이 방에 들어온 레슨생 (이 기기에만 기록 · 새로고침해도 오늘 안에는 기억)
+  const attendKey = () => `students.${app.roomId}.${today()}`;
+  const attendedSet = new Set();
+  kv.get(attendKey()).then(v => { if (Array.isArray(v)) for (const n of v) attendedSet.add(n); }).catch(() => {});
+  function noteAttendance() {
+    let added = false;
+    for (const p of app.peers.values()) if (p.role !== 'teacher' && p.name && !attendedSet.has(p.name)) { attendedSet.add(p.name); added = true; }
+    if (added) kv.set(attendKey(), [...attendedSet]);
+  }
+  // 요약의 '학생:' 줄 — 학생별 대화방도 이 기준으로 찾음.
+  // 오늘 실제로 들어온 레슨생 기준 (같은 날 두 학생이 함께·이어서 들어오면 둘 다 → 보낼 때 고르게 함)
   function studentLine() {
-    const students = [...app.peers.values(), ...seen.values()].filter(p => typeof p === 'object' ? p.role !== 'teacher' : false).map(p => p.name);
-    const names = [...new Set(students.length ? students : [...seen.entries()].filter(([k]) => k !== 'me').map(([, n]) => n))];
-    return app.course?.info()?.student || names.join(', ');
+    const here = [...app.peers.values()].filter(p => p.role !== 'teacher').map(p => p.name);
+    const att = [...new Set([...attendedSet, ...here])].filter(Boolean);
+    if (att.length) return att.join(', ');
+    const ci = app.course?.info() || {};
+    return ci.isToday ? ci.student || '' : '';
   }
   const studentNames = () => [...new Set(studentLine().split(/\s*,\s*/).map(s => s.trim()).filter(Boolean))];
   function assistantText(memo = '') {
@@ -278,9 +290,16 @@ export function initArchive() {
     ].filter(Boolean).join('\n');
   }
   // ── 학생별 레슨 비서 대화방: 이 기기의 설정(localStorage)에만 저장. 공유 문서(Yjs)·서버로 보내지 않음 ──
+  // 키는 '방코드|학생 이름' — 방이 다르면 이름이 같아도 다른 학생으로 봐요 (동명이인이 엉뚱한 대화방으로 가지 않게)
   const links = () => ({ ...(S.assistantLinks || {}) });
   const okLink = v => { try { const u = new URL(String(v).trim()); return u.protocol === 'https:' && u.hostname === 'claude.ai' ? u.href : null; } catch { return null; } };
-  function setLink(name, url) { const L = links(); if (url) L[name] = url; else delete L[name]; setSetting('assistantLinks', L); }
+  const lkey = (name, room = app.roomId) => `${room}|${name}`;
+  const splitKey = k => { const i = k.indexOf('|'); return i < 0 ? { room: '', name: k } : { room: k.slice(0, i), name: k.slice(i + 1) }; };
+  const linkFor = name => links()[lkey(name)] || null;
+  function setKey(k, url) { const L = links(); if (url) L[k] = url; else delete L[k]; setSetting('assistantLinks', L); }
+  const setLink = (name, url) => setKey(lkey(name), url);
+  // 다른 방(또는 예전에 방 없이 저장)한 같은 이름 — 자동으로 쓰지 않고 '이 링크 쓰기'로만 제안
+  const sameNameElsewhere = name => Object.entries(links()).filter(([k]) => { const x = splitKey(k); return x.name === name && x.room !== app.roomId; }).map(([k, url]) => ({ room: splitKey(k).room, url }));
   const fallbackName = () => S.assistantUrl ? '공용 레슨 비서 주소' : '새 Claude 대화';
   const assistantUrl = (text, target) => target?.url || S.assistantUrl ||
     `https://claude.ai/new?q=${encodeURIComponent(`아래 레슨 기록을 학생 기록에 추가하고, 다음 레슨 준비할 점을 짧게 정리해 줘.\n\n${text}`.slice(0, 6000))}`;
@@ -306,19 +325,25 @@ export function initArchive() {
     const box = h('div', { class: 'asst-target' });
     let sel = null;
     if (cands.length !== 1) {
-      const names = [...new Set([...cands, ...Object.keys(links()).sort((a, b) => a.localeCompare(b, 'ko'))])];
+      const mine = Object.keys(links()).map(splitKey).filter(x => x.room === app.roomId).map(x => x.name).sort((a, b) => a.localeCompare(b, 'ko'));
+      const names = [...new Set([...cands, ...mine])];
       sel = h('select', { class: 'input', onchange: () => { pick = sel.value; paint(); } },
         h('option', { value: '' }, `고르지 않음 — 지금처럼 ${fallbackName()}로`),
-        ...names.map(n => h('option', { value: n }, `${n} 학생 대화방${links()[n] ? '' : ' (링크 없음)'}`)));
+        ...names.map(n => h('option', { value: n }, `${n} 학생 대화방${linkFor(n) ? '' : ' (링크 없음)'}`)));
     }
     function paint() {
-      const url = pick && links()[pick];
+      const url = pick && linkFor(pick);
       const kids = [];
       if (sel) kids.push(h('label', { class: 'field' }, h('span', { class: 'field-label' },
         cands.length ? `학생이 여러 명이에요 (${cands.join(', ')}). 어느 대화방으로 보낼까요?` : '학생 이름을 알 수 없어요. 어느 학생 대화방으로 보낼까요?'), sel));
       if (!pick) kids.push(h('p', { class: 'muted small' }, `보낼 곳: ${fallbackName()}`));
       else if (url) kids.push(h('p', { class: 'small' }, '보낼 곳: ', h('b', {}, `${pick} 학생 레슨 비서 대화방`), h('span', { class: 'muted' }, ' — 요약을 복사해 두고 열어요. ⌘V만 누르세요')));
-      else kids.push(h('p', { class: 'small' }, h('b', {}, pick), ` 학생의 레슨 비서 대화방 링크가 아직 없어요. 붙여 넣으면 이 기기에 저장해서 다음부터 바로 열어요. 비워 두면 지금처럼 ${fallbackName()}로 보내요.`), input);
+      else {
+        kids.push(h('p', { class: 'small' }, h('b', {}, pick), ` 학생의 레슨 비서 대화방 링크가 이 방에는 아직 없어요. 붙여 넣으면 이 기기에 저장해서 다음부터 바로 열어요. 비워 두면 지금처럼 ${fallbackName()}로 보내요.`), input);
+        const other = sameNameElsewhere(pick);
+        if (other.length) kids.push(h('div', { class: 'row wrap tight' }, h('span', { class: 'muted small' }, '같은 이름으로 저장한 링크:'),
+          ...other.map(o => h('button', { class: 'btn sm', type: 'button', onclick: () => { input.value = o.url; } }, `${o.room ? `${o.room} 방` : '예전에 저장'}의 '${pick}' 링크 쓰기`))));
+      }
       kids.push(msg);
       box.replaceChildren(...kids);
     }
@@ -330,12 +355,12 @@ export function initArchive() {
         msg.textContent = '';
         if (!pick) return { name: '', url: null };
         const raw = input.value.trim();
-        if (!links()[pick] && raw) {
+        if (!linkFor(pick) && raw) {
           const u = okLink(raw);
           if (!u) { msg.textContent = '⚠ https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요'; input.focus(); return null; }
           setLink(pick, u);
         }
-        const url = links()[pick] || null;
+        const url = linkFor(pick);
         return { name: url ? pick : '', url };
       },
     };
@@ -344,7 +369,7 @@ export function initArchive() {
   function linksDialog(back) {
     const dlg = $('#dlg');
     const list = h('div', { class: 'asst-links' });
-    const nameIn = h('input', { class: 'input', placeholder: '학생 이름', title: '요약의 "학생:" 줄에 나오는 이름과 같게', value: studentNames().find(n => !links()[n]) || '' });
+    const nameIn = h('input', { class: 'input', placeholder: '학생 이름', title: '요약의 "학생:" 줄에 나오는 이름과 같게', value: studentNames().find(n => !linkFor(n)) || '' });
     let editing = '';
     const urlIn = h('input', { class: 'input', type: 'url', placeholder: 'https://claude.ai/…' });
     const msg = h('p', { class: 'small' });
@@ -352,28 +377,33 @@ export function initArchive() {
       const name = nameIn.value.trim(), url = okLink(urlIn.value);
       if (!name) { msg.textContent = '⚠ 학생 이름을 넣어 주세요'; return; }
       if (!url) { msg.textContent = '⚠ https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요'; return; }
-      if (editing && editing !== name) setLink(editing, ''); // 이름을 바꿨으면 예전 이름은 지움
-      setLink(name, url); msg.textContent = `✓ ${name} 학생 대화방을 저장했어요`;
+      // 바꾸기: 원래 방은 그대로, 이름을 바꿨으면 예전 항목은 지움. 추가: 지금 이 방의 학생으로 저장
+      const room = editing ? splitKey(editing).room || app.roomId : app.roomId;
+      if (editing && editing !== lkey(name, room)) setKey(editing, '');
+      setKey(lkey(name, room), url); msg.textContent = `✓ ${name} 학생 대화방을 저장했어요 (${room} 방)`;
       nameIn.value = urlIn.value = ''; editing = ''; saveBtn.textContent = '추가'; paint();
     } }, '추가');
     function paint() {
-      const L = links(), names = Object.keys(L).sort((a, b) => a.localeCompare(b, 'ko'));
-      list.replaceChildren(...(names.length ? names.map(n => {
+      const L = links();
+      // 이 방 학생 먼저, 그다음 다른 방 (방 코드 · 이름 순)
+      const keys = Object.keys(L).sort((a, b) => { const x = splitKey(a), y = splitKey(b); return (x.room !== app.roomId) - (y.room !== app.roomId) || x.room.localeCompare(y.room) || x.name.localeCompare(y.name, 'ko'); });
+      list.replaceChildren(...(keys.length ? keys.map(k => {
+        const { room, name: n } = splitKey(k);
         const del = h('button', { class: 'btn sm', onclick: () => {
-          if (del.dataset.sure) { setLink(n, ''); msg.textContent = `${n} 학생 대화방 링크를 지웠어요`; paint(); return; }
+          if (del.dataset.sure) { setKey(k, ''); msg.textContent = `${n} 학생 대화방 링크를 지웠어요`; paint(); return; }
           del.dataset.sure = '1'; del.textContent = '정말 지우기'; del.classList.add('danger');
         } }, '지우기');
         return h('div', { class: 'asst-link-row' },
-          h('b', {}, n),
-          h('a', { href: L[n], target: '_blank', rel: 'noopener', class: 'muted small' }, L[n].replace(/^https:\/\//, '')),
-          h('button', { class: 'btn sm', onclick: () => { editing = n; nameIn.value = n; urlIn.value = L[n]; saveBtn.textContent = '저장'; urlIn.focus(); urlIn.select(); } }, '바꾸기'),
+          h('span', {}, h('b', {}, n), h('span', { class: 'muted small block' }, room ? (room === app.roomId ? `${room} (이 방)` : room) : '방 미지정 (예전에 저장)')),
+          h('a', { href: L[k], target: '_blank', rel: 'noopener', class: 'muted small' }, L[k].replace(/^https:\/\//, '')),
+          h('button', { class: 'btn sm', onclick: () => { editing = k; nameIn.value = n; urlIn.value = L[k]; saveBtn.textContent = '저장'; urlIn.focus(); urlIn.select(); } }, '바꾸기'),
           del);
       }) : [h('p', { class: 'muted small' }, '아직 저장한 학생 대화방이 없어요')]));
     }
     paint();
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
       h('h3', {}, '학생별 레슨 비서 대화방 (나만 보여요)'),
-      h('p', { class: 'muted small' }, '수업 요약을 보낼 때 그 학생의 Claude 대화방을 바로 열어요. 링크는 이 기기의 설정에만 저장되고, 레슨생 화면·공유 문서·서버로 보내지 않아요.'),
+      h('p', { class: 'muted small' }, '수업 요약을 보낼 때 그 학생의 Claude 대화방을 바로 열어요. 방마다 따로 저장해서 다른 방의 같은 이름 학생과 섞이지 않아요. 추가하면 지금 이 방의 학생으로 저장돼요. 링크는 이 기기의 설정에만 저장되고, 레슨생 화면·공유 문서·서버로 보내지 않아요.'),
       list,
       h('div', { class: 'asst-link-form' }, nameIn, urlIn, saveBtn), msg,
       h('div', { class: 'dlg-actions' }, h('button', { class: 'btn', onclick: () => back ? back() : dlg.close() }, back ? '돌아가기' : '닫기'))));
@@ -574,7 +604,7 @@ export function initArchive() {
       if (marks?.length) await writeFile(['녹화', safe(name.replace(/\.[^.]+$/, '') + ' 표시한 순간.txt')], new Blob([marks.map(m => `${Math.floor(m.sec / 60)}:${String(Math.floor(m.sec % 60)).padStart(2, '0')}  ${m.text}`).join('\n') + '\n'], { type: 'text/plain' })); toast(`✓ 녹화 파일을 '${dir.name}/RawfiRoom' 폴더에 저장했어요`); }
     catch (e) { toast('녹화 자동 저장 실패: ' + e.message, { kind: 'warn' }); }
   });
-  const track = () => { for (const p of app.peers.values()) seen.set(p.id, p.name); if (app.me?.name) seen.set('me', app.me.name); };
+  const track = () => { for (const p of app.peers.values()) seen.set(p.id, p.name); if (app.me?.name) seen.set('me', app.me.name); if (isTeacher()) noteAttendance(); };
   on('peers', track);
   app.net.on('peer-leave', () => { if (auto()) setTimeout(() => saveAll({ quiet: true }), 2000); });
   setInterval(() => { if (auto() && (!last || Date.now() - last > 5 * 60e3)) saveAll({ quiet: true }); }, 60e3);

@@ -27,7 +27,10 @@ export function initCourse() {
 
   const info = () => {
     const isToday = course.get('date') === today();
-    const student = (isTeacher() ? (course.get('student') || studentNow()) : app.me?.name) || '';
+    // 지금 방에 있는 레슨생이 오늘 처음 기록된 학생과 다르면(같은 날 다음 학생) 지금 있는 학생으로
+    const here = [...app.peers.values()].filter(p => p.role !== 'teacher').map(p => p.name).filter(Boolean);
+    const saved = course.get('student');
+    const student = (isTeacher() ? (here.length && !here.includes(saved) ? here.join(', ') : saved || studentNow()) : app.me?.name) || '';
     const week = course.get('week') || null;
     return { date: today(), student, week, isToday };
   };

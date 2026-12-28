@@ -25,6 +25,8 @@ import { initQuick, initKeysTab } from './quick.js';
 import { initRelay, checkNetwork, showNetHelp } from './relay.js';
 import { initLessonLog } from './lessonlog.js';
 import { initCourse } from './course.js';
+window.__rfBooted = true; // 모든 모듈을 받았음 (index.html의 "불러오지 못했어요" 안내 끄기)
+document.getElementById("bootFail")?.remove();
 
 const TABS = [
   { id: 'score', label: '악보', short: '악보', icon: 'score' },
@@ -124,6 +126,7 @@ function renderRoomLists() {
 // ── 입장 전 ──────────────────────────────────
 async function prejoin(roomId) {
   app.roomId = roomId;
+  $('#pjForm').onsubmit = e => e.preventDefault(); // 준비가 끝나기 전 입장 버튼·Enter로 새로고침되지 않게
   // 선생님의 다른 기기용 링크 (#t=키)
   const hk = new URLSearchParams(location.hash.slice(1)).get('t');
   const go = location.hash === '#go'; // '이어서 하기' / '다시 들어가기': 기억한 이름·모드로 바로 입장
@@ -255,36 +258,20 @@ async function prejoin(roomId) {
   };
   addEventListener('keydown', pjKeys);
 
-  pjMic.onclick = () => { setMicOn(!media.micOn); paint(); };
-  pjCam.onclick = async () => { await setCamOn(!media.camOn); paint(); };
-  on('local-media', paint);
-
-  if (!window.isSecureContext) $('#pjMsg').textContent = '⚠️ HTTPS가 아니어서 카메라·마이크를 쓸 수 없어요. HTTPS 주소로 접속하세요.';
-  else {
-    $('#pjMsg').textContent = '카메라·마이크 권한을 허용해 주세요. 헤드폰 사용을 권장해요.';
-    await Promise.all([openCam(), openMic()]);
-    wireMeter(); checkOutput();
-    if (go && nameIn.value.trim()) { $('#pjMsg').textContent = '지난번 설정으로 바로 들어가는 중…'; setTimeout(() => $('#pjForm').requestSubmit(), 300); }
-    $('#pjMsg').textContent = blocked.camera || blocked.microphone
-      ? `${[blocked.camera && '카메라', blocked.microphone && '마이크'].filter(Boolean).join('·')} 권한이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 사이트 설정에서 '허용'으로 바꾼 뒤 새로고침하세요.`
-      : media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
-    // 이 네트워크에서 직접 연결이 되는지 미리 점검
-    const net = $('#pjNet');
-    net.hidden = false; net.className = 'pj-net checking'; net.textContent = '네트워크 점검 중…';
-    app.cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], turn: false }));
-    app.netCheck = await checkNetwork(app.cfg.iceServers);
-    if (app.netCheck.ok) { net.className = 'pj-net ok'; net.textContent = app.netCheck.srflx ? '✓ 네트워크 정상 — 직접 연결 가능' : '✓ 중계 서버로 연결 가능'; }
-    else {
-      net.className = 'pj-net bad';
-      net.replaceChildren(h('span', {}, '⚠ 이 네트워크는 화상 수업용 실시간 연결을 막고 있어요. 입장은 되지만 비상 연결(음질 낮음)로 진행돼요.'),
-        h('button', { type: 'button', class: 'btn sm', onclick: () => showNetHelp({ udpBlocked: true, turn: app.cfg.turn }) }, '해결 방법'));
-    }
-  }
-  paint();
-  $('#pjForm').onsubmit = e => {
+  let mediaReady = Promise.resolve();
+  // 입장: 카메라 권한·네트워크 점검이 끝나기 전에 눌러도 새로고침되지 않게 처음부터 연결해 둠
+  // (예전엔 점검이 끝난 뒤에야 연결돼서, 그 전에 누르면 브라우저 기본 동작으로 페이지가 다시 열렸어요)
+  let joining = false;
+  $('#pjForm').onsubmit = async e => {
     e.preventDefault();
+    if (joining) return;
     const name = nameIn.value.trim();
     if (!name) { nameIn.focus(); return toast('이름을 입력하세요'); }
+    joining = true;
+    const sub = $('#pjEnter');
+    if (sub) { sub.disabled = true; sub.dataset.label = sub.textContent; sub.textContent = '들어가는 중…'; }
+    // 카메라·마이크 준비만 잠깐 기다림 (권한 창에 답하지 않으면 8초 뒤 그냥 입장 — 장치는 입장 후에도 켤 수 있어요)
+    await Promise.race([mediaReady, new Promise(r => setTimeout(r, 8000))]).catch(() => {});
     removeEventListener('keydown', escBack);
     removeEventListener('keydown', pjKeys);
     try { sessionStorage.removeItem('lr.fresh'); } catch {}
@@ -307,6 +294,34 @@ async function prejoin(roomId) {
     }
     join(roomId, name, mode === 'student' ? null : hostKey, mode === 'teacher' || mode === 'student' ? 'lesson' : mode);
   };
+
+  pjMic.onclick = () => { setMicOn(!media.micOn); paint(); };
+  pjCam.onclick = async () => { await setCamOn(!media.camOn); paint(); };
+  on('local-media', paint);
+
+  if (!window.isSecureContext) $('#pjMsg').textContent = '⚠️ HTTPS가 아니어서 카메라·마이크를 쓸 수 없어요. HTTPS 주소로 접속하세요.';
+  else {
+    $('#pjMsg').textContent = '카메라·마이크 권한을 허용해 주세요. 헤드폰 사용을 권장해요.';
+    mediaReady = Promise.all([openCam(), openMic()]);
+    await mediaReady.catch(() => {});
+    wireMeter(); checkOutput();
+    if (go && nameIn.value.trim() && !joining) { $('#pjMsg').textContent = '지난번 설정으로 바로 들어가는 중…'; setTimeout(() => $('#pjForm').requestSubmit(), 300); }
+    $('#pjMsg').textContent = blocked.camera || blocked.microphone
+      ? `${[blocked.camera && '카메라', blocked.microphone && '마이크'].filter(Boolean).join('·')} 권한이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 사이트 설정에서 '허용'으로 바꾼 뒤 새로고침하세요.`
+      : media.cam || media.mic ? '헤드폰을 쓰면 하울링 없이 원음 그대로 들려요.' : '장치 없이도 입장할 수 있어요 (필기·가사·건반 사용 가능).';
+    // 이 네트워크에서 직접 연결이 되는지 미리 점검
+    const net = $('#pjNet');
+    net.hidden = false; net.className = 'pj-net checking'; net.textContent = '네트워크 점검 중…';
+    app.cfg = await fetch('/api/config').then(r => r.json()).catch(() => ({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], turn: false }));
+    app.netCheck = await checkNetwork(app.cfg.iceServers);
+    if (app.netCheck.ok) { net.className = 'pj-net ok'; net.textContent = app.netCheck.srflx ? '✓ 네트워크 정상 — 직접 연결 가능' : '✓ 중계 서버로 연결 가능'; }
+    else {
+      net.className = 'pj-net bad';
+      net.replaceChildren(h('span', {}, '⚠ 이 네트워크는 화상 수업용 실시간 연결을 막고 있어요. 입장은 되지만 비상 연결(음질 낮음)로 진행돼요.'),
+        h('button', { type: 'button', class: 'btn sm', onclick: () => showNetHelp({ udpBlocked: true, turn: app.cfg.turn }) }, '해결 방법'));
+    }
+  }
+  paint();
 }
 
 // ── 룸 ───────────────────────────────────────

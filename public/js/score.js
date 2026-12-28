@@ -18,7 +18,7 @@ function loadPdfJs() {
 
 const COLORS = ['#e5484d', '#2f6fed', '#18a058', '#111111', '#f59e0b', '#a855f7'];
 
-import * as Y from 'https://cdn.jsdelivr.net/npm/yjs@13.6.20/+esm';
+import * as Y from '/vendor/yjs/dist/yjs.mjs'; // 우리 서버에서 (CDN이 막혀도 열리게)
 
 // ── 종이(오선지 종류)와 음표 도장 ──
 // 좌표는 모두 '페이지 폭 = 1' 기준. 기존 '오선지'(staff)는 예전과 똑같은 위치라 이전 필기가 그대로 맞아요.

@@ -18,7 +18,7 @@ fs.mkdirSync(path.join(DATA, 'rooms'), { recursive: true });
 fs.mkdirSync(path.join(DATA, 'files'), { recursive: true });
 
 const MIME = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.heic': 'image/heic',
   '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
@@ -26,6 +26,23 @@ const MIME = {
   '.m4a': 'audio/mp4', '.caf': 'audio/x-caf', '.mid': 'audio/midi', '.midi': 'audio/midi',
   '.zip': 'application/zip', '.xml': 'application/xml', '.musicxml': 'application/vnd.recordare.musicxml+xml',
 };
+
+// 브라우저용 Yjs: 'lib0/…' 같은 패키지 이름 import를 /vendor/lib0/… 경로로 바꿔서 그대로 제공
+// (import map 없이도 돼서 오래된 iPad Safari에서도 동작)
+const LIB0_EXPORTS = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'lib0', 'package.json'), 'utf8')).exports || {}; } catch { return {}; } })();
+const pickExport = e => typeof e === 'string' ? e : e && pickExport(e.browser || e.module || e.import || e.default);
+const vendorCache = new Map();
+async function vendorSource(fp) {
+  if (vendorCache.has(fp)) return vendorCache.get(fp);
+  let src;
+  try { src = await fsp.readFile(fp, 'utf8'); } catch { return null; }
+  src = src.replace(/(^|\n)(\s*(?:import|export)\s[^;]*?from\s*|\s*import\s*)(['"])lib0\/([a-z0-9-]+)\3/g, (all, nl, pre, q, name) => {
+    const t = pickExport(LIB0_EXPORTS['./' + name]);
+    return t ? `${nl}${pre}${q}/vendor/lib0/${t.replace(/^\.\//, '')}${q}` : all;
+  });
+  vendorCache.set(fp, src);
+  return src;
+}
 
 const ROOM_RE = /^[a-z0-9]{3,10}(-[a-z0-9]{3,10}){0,3}$/;
 const rooms = new Map();
@@ -56,10 +73,23 @@ function persist(room) {
   }, 800);
 }
 
+// ── 선생님 키 ──
+// Render 무료 서버는 잠들거나 다시 배포되면 data/가 지워져서, 예전엔 그 뒤 '아무 키(#t=…)'로 먼저 들어온 사람이
+// 선생님이 됐어요. HOST_SECRET(Render 환경 변수)이 있으면 선생님 키를 방 코드에서 서명으로 만들어서,
+// 서버가 아무것도 기억하지 못해도 진짜 선생님 키인지 확인할 수 있어요.
+const HOST_SECRET = process.env.HOST_SECRET || '';
+const CODE_ABC = 'abcdefghijkmnopqrstuvwxyz';
+const hmac = s => crypto.createHmac('sha256', HOST_SECRET).update(s).digest();
+const hostKeyFor = id => hmac('host:' + id).toString('base64url').slice(0, 32);
+// 새 방 코드의 마지막 3글자 = 앞부분의 서명 → 서버가 기록을 잃어도 '서명된 방'인지 알 수 있음 (서명된 방은 먼저 온 사람에게 선생님을 주지 않음)
+const codeSig = head => Array.from(hmac('code:' + head).subarray(0, 3), b => CODE_ABC[b % CODE_ABC.length]).join('');
+const isSignedRoom = id => !!HOST_SECRET && /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(id) && codeSig(id.slice(0, 8)) === id.slice(9);
+const sameKey = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
 function newRoomCode() {
-  const a = 'abcdefghijkmnopqrstuvwxyz';
-  const pick = n => Array.from(crypto.randomBytes(n), b => a[b % a.length]).join('');
-  return `${pick(3)}-${pick(4)}-${pick(3)}`;
+  const pick = n => Array.from(crypto.randomBytes(n), b => CODE_ABC[b % CODE_ABC.length]).join('');
+  const head = `${pick(3)}-${pick(4)}`;
+  return `${head}-${HOST_SECRET ? codeSig(head) : pick(3)}`;
 }
 
 // ICE 서버: STUN + (설정돼 있으면) TURN 중계.
@@ -229,11 +259,11 @@ const server = http.createServer(async (req, res) => {
       let code;
       do { code = newRoomCode(); } while (rooms.has(code) || fs.existsSync(roomPaths(code).meta));
       const room = getRoom(code);
-      room.hostKey = crypto.randomBytes(16).toString('hex');
+      room.hostKey = HOST_SECRET ? hostKeyFor(code) : crypto.randomBytes(16).toString('hex');
       persist(room);
       return json(res, { room: code, hostKey: room.hostKey });
     }
-    if (p === '/api/config') { const ice = await iceServers(); return json(res, { iceServers: ice, turn: ice.length > 1 }); }
+    if (p === '/api/config') { const ice = await iceServers(); return json(res, { iceServers: ice, turn: ice.length > 1, hostSigned: !!HOST_SECRET }); }
     if ((m = p.match(/^\/api\/rooms\/([a-z0-9-]+)$/)) && ROOM_RE.test(m[1])) {
       const r = getRoom(m[1]);
       // 다음 확정 레슨 (처음 화면 방 목록에 '다음 수업' 표시용)
@@ -249,6 +279,16 @@ const server = http.createServer(async (req, res) => {
     if ((m = p.match(/^\/api\/ics\/([a-z0-9-]+)\/([a-z0-9]+)\.ics$/)) && ROOM_RE.test(m[1])) return handleIcs(req, res, m[1], m[2]);
     if ((m = p.match(/^\/files\/([a-z0-9-]+)\/([a-f0-9]+__[^/]+)$/)) && ROOM_RE.test(m[1])) {
       return serveFile(req, res, path.join(DATA, 'files', m[1], m[2]), url.searchParams.has('dl'));
+    }
+    // Yjs를 우리 서버에서 직접 (jsDelivr가 막힌 학교·회사 네트워크에서도 앱이 열리게)
+    if ((m = p.match(/^\/vendor\/(yjs|lib0)\/(.+)$/))) {
+      const base = path.join(ROOT, 'node_modules', m[1]);
+      const fp = path.join(base, path.normalize(m[2]));
+      if (!fp.startsWith(base + path.sep) || !/\.m?js$/.test(fp)) return notFound(res);
+      const src = await vendorSource(fp);
+      if (src == null) return notFound(res);
+      res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'public, max-age=86400' });
+      return res.end(src);
     }
     if (p === '/' || /^\/r\/[a-z0-9-]+\/?$/.test(p)) return serveFile(req, res, path.join(PUBLIC, 'index.html'));
     const fp = path.join(PUBLIC, path.normalize(p));
@@ -295,15 +335,25 @@ wss.on('connection', (ws, req) => {
       const prev = room.clients.get(id);
       const fresh = !!prev && prev.boot !== boot; // 페이지를 새로 연 경우 → 상대가 연결을 새로 만들어야 함 (서버 재시작 후엔 클라이언트가 boot로 판단)
       if (prev) { prev.replaced = true; try { prev.ws.terminate(); } catch {} room.clients.delete(id); }
-      let role = 'student';
-      if (m.hostKey && typeof m.hostKey === 'string') {
-        if (!room.hostKey) { room.hostKey = m.hostKey; persist(room); }
-        if (room.hostKey === m.hostKey) role = 'teacher';
+      let role = 'student', upgrade = null;
+      const key = typeof m.hostKey === 'string' ? m.hostKey.slice(0, 128) : '';
+      if (key) {
+        const signed = HOST_SECRET ? hostKeyFor(roomId) : null;
+        // room.hostKey: 예전 방식(서명 없는) 키 자리. 서명된 키는 저장하지 않아도 매번 계산해서 확인
+        const legacy = room.hostKey && !(signed && sameKey(room.hostKey, signed)) ? room.hostKey : null;
+        if (signed && sameKey(key, signed)) role = 'teacher';
+        else if (legacy) { if (sameKey(legacy, key)) role = 'teacher'; }
+        else if (!isSignedRoom(roomId)) {
+          // 예전 방식 방(서명 없는 방 코드)인데 서버가 예전 키 기록을 잃은 경우: 예전처럼 처음 온 키를 받아들임
+          // (서명된 새 방은 이 경우가 없어요 — 아무 키나 붙인 링크로는 선생님이 될 수 없음)
+          room.hostKey = key; persist(room); role = 'teacher';
+        }
+        if (role === 'teacher' && signed && !sameKey(key, signed)) upgrade = signed; // 서명된 키로 바꿔 줌 → 다음부터는 서버가 잊어도 확인 가능
       }
       me = { ws, id, boot, name: String(m.name || '게스트').slice(0, 40), role };
       const peers = [...room.clients.values()].map(c => ({ id: c.id, name: c.name, role: c.role, boot: c.boot }));
       room.clients.set(id, me);
-      send(ws, { t: 'welcome', id, role, peers, y: Buffer.from(Y.encodeStateAsUpdate(room.doc)).toString('base64') });
+      send(ws, { t: 'welcome', id, role, peers, hostKey: upgrade || undefined, y: Buffer.from(Y.encodeStateAsUpdate(room.doc)).toString('base64') });
       broadcast(room, { t: 'peer-join', id, name: me.name, role, boot, rejoin: !!prev, fresh }, id);
       return;
     }
