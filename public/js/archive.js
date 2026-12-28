@@ -253,9 +253,14 @@ export function initArchive() {
   }
 
   // ── 레슨 비서 (선생님 전용, 내 기기에서만) ──
-  function assistantText(memo = '') {
+  // 요약의 '학생:' 줄 — 학생별 대화방도 이 기준으로 찾음
+  function studentLine() {
     const students = [...app.peers.values(), ...seen.values()].filter(p => typeof p === 'object' ? p.role !== 'teacher' : false).map(p => p.name);
     const names = [...new Set(students.length ? students : [...seen.entries()].filter(([k]) => k !== 'me').map(([, n]) => n))];
+    return app.course?.info()?.student || names.join(', ');
+  }
+  const studentNames = () => [...new Set(studentLine().split(/\s*,\s*/).map(s => s.trim()).filter(Boolean))];
+  function assistantText(memo = '') {
     const notes = [...app.doc.getMap('notes').values()].map(m => {
       const t = (m.get('text')?.toString() || '').trim().split('\n').filter(Boolean).slice(0, 4).join(' / ');
       return `  - ${m.get('title') || '노트'}${t ? `: ${t.slice(0, 160)}` : ''}`;
@@ -264,7 +269,7 @@ export function initArchive() {
     const log = (app.lessonLog?.entries() || []).filter(x => !['join', 'leave', 'week'].includes(x.type)).map(x => `  - ${x.text}`);
     const ci = app.course?.info() || {};
     return [`[RawfiRoom 레슨 기록] ${today()} ${ci.week ? `${ci.week}주차 ` : ''}${app.lessonLog?.span() || ''}`,
-      `학생: ${ci.student || names.join(', ') || '(이름 없음)'}`,
+      `학생: ${studentLine() || '(이름 없음)'}`,
       ci.week ? `주차: ${ci.week}주차 (4주 단위)` : null,
       memo ? `선생님 메모: ${memo}` : null,
       log.length ? `수업에서 한 것:\n${log.slice(-25).join('\n')}` : null,
@@ -272,10 +277,114 @@ export function initArchive() {
       next ? `다음 레슨: ${new Date(next.start).toLocaleString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' })}${next.memo ? ` (${next.memo})` : ''}` : '다음 레슨: 미정',
     ].filter(Boolean).join('\n');
   }
-  async function sendToAssistant(memo, win) {
+  // ── 학생별 레슨 비서 대화방: 이 기기의 설정(localStorage)에만 저장. 공유 문서(Yjs)·서버로 보내지 않음 ──
+  const links = () => ({ ...(S.assistantLinks || {}) });
+  const okLink = v => { try { const u = new URL(String(v).trim()); return u.protocol === 'https:' && u.hostname === 'claude.ai' ? u.href : null; } catch { return null; } };
+  function setLink(name, url) { const L = links(); if (url) L[name] = url; else delete L[name]; setSetting('assistantLinks', L); }
+  const fallbackName = () => S.assistantUrl ? '공용 레슨 비서 주소' : '새 Claude 대화';
+  const assistantUrl = (text, target) => target?.url || S.assistantUrl ||
+    `https://claude.ai/new?q=${encodeURIComponent(`아래 레슨 기록을 학생 기록에 추가하고, 다음 레슨 준비할 점을 짧게 정리해 줘.\n\n${text}`.slice(0, 6000))}`;
+  // 버튼을 누른 그 순간에 복사 → 새 창 (나중에 하면 새 창으로 포커스가 넘어가 복사가 실패하거나 팝업이 막혀요)
+  function copyNow(text, where) {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    const ta = h('textarea', { style: 'position:fixed;top:0;left:0;opacity:0' }); ta.value = text;
+    (where || document.body).append(ta); ta.focus(); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  function openNow(memo, target, where) {
+    const text = assistantText(memo);
+    copyNow(text, where);
+    window.open(assistantUrl(text, target), '_blank', 'noopener');
+  }
+  // 어느 학생 대화방으로 보낼지: 학생 1명이면 자동, 0명·여러 명이면 직접 고르기. 링크가 없으면 한 번 물어보고 저장.
+  function targetPicker() {
+    const cands = studentNames();
+    let pick = cands.length === 1 ? cands[0] : '';
+    const input = h('input', { class: 'input', type: 'url', placeholder: 'https://claude.ai/… (이 학생 레슨 비서 대화방 주소)' });
+    const msg = h('div', { class: 'small warn-text' });
+    const box = h('div', { class: 'asst-target' });
+    let sel = null;
+    if (cands.length !== 1) {
+      const names = [...new Set([...cands, ...Object.keys(links()).sort((a, b) => a.localeCompare(b, 'ko'))])];
+      sel = h('select', { class: 'input', onchange: () => { pick = sel.value; paint(); } },
+        h('option', { value: '' }, `고르지 않음 — 지금처럼 ${fallbackName()}로`),
+        ...names.map(n => h('option', { value: n }, `${n} 학생 대화방${links()[n] ? '' : ' (링크 없음)'}`)));
+    }
+    function paint() {
+      const url = pick && links()[pick];
+      const kids = [];
+      if (sel) kids.push(h('label', { class: 'field' }, h('span', { class: 'field-label' },
+        cands.length ? `학생이 여러 명이에요 (${cands.join(', ')}). 어느 대화방으로 보낼까요?` : '학생 이름을 알 수 없어요. 어느 학생 대화방으로 보낼까요?'), sel));
+      if (!pick) kids.push(h('p', { class: 'muted small' }, `보낼 곳: ${fallbackName()}`));
+      else if (url) kids.push(h('p', { class: 'small' }, '보낼 곳: ', h('b', {}, `${pick} 학생 레슨 비서 대화방`), h('span', { class: 'muted' }, ' — 요약을 복사해 두고 열어요. ⌘V만 누르세요')));
+      else kids.push(h('p', { class: 'small' }, h('b', {}, pick), ` 학생의 레슨 비서 대화방 링크가 아직 없어요. 붙여 넣으면 이 기기에 저장해서 다음부터 바로 열어요. 비워 두면 지금처럼 ${fallbackName()}로 보내요.`), input);
+      kids.push(msg);
+      box.replaceChildren(...kids);
+    }
+    paint();
+    return {
+      el: box,
+      // 보낼 대상 { name, url } — 잘못된 링크면 null (보내지 않음)
+      get() {
+        msg.textContent = '';
+        if (!pick) return { name: '', url: null };
+        const raw = input.value.trim();
+        if (!links()[pick] && raw) {
+          const u = okLink(raw);
+          if (!u) { msg.textContent = '⚠ https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요'; input.focus(); return null; }
+          setLink(pick, u);
+        }
+        const url = links()[pick] || null;
+        return { name: url ? pick : '', url };
+      },
+    };
+  }
+  // 저장한 학생 대화방 보기·바꾸기·지우기
+  function linksDialog(back) {
+    const dlg = $('#dlg');
+    const list = h('div', { class: 'asst-links' });
+    const nameIn = h('input', { class: 'input', placeholder: '학생 이름', title: '요약의 "학생:" 줄에 나오는 이름과 같게', value: studentNames().find(n => !links()[n]) || '' });
+    let editing = '';
+    const urlIn = h('input', { class: 'input', type: 'url', placeholder: 'https://claude.ai/…' });
+    const msg = h('p', { class: 'small' });
+    const saveBtn = h('button', { class: 'btn primary', onclick: () => {
+      const name = nameIn.value.trim(), url = okLink(urlIn.value);
+      if (!name) { msg.textContent = '⚠ 학생 이름을 넣어 주세요'; return; }
+      if (!url) { msg.textContent = '⚠ https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요'; return; }
+      if (editing && editing !== name) setLink(editing, ''); // 이름을 바꿨으면 예전 이름은 지움
+      setLink(name, url); msg.textContent = `✓ ${name} 학생 대화방을 저장했어요`;
+      nameIn.value = urlIn.value = ''; editing = ''; saveBtn.textContent = '추가'; paint();
+    } }, '추가');
+    function paint() {
+      const L = links(), names = Object.keys(L).sort((a, b) => a.localeCompare(b, 'ko'));
+      list.replaceChildren(...(names.length ? names.map(n => {
+        const del = h('button', { class: 'btn sm', onclick: () => {
+          if (del.dataset.sure) { setLink(n, ''); msg.textContent = `${n} 학생 대화방 링크를 지웠어요`; paint(); return; }
+          del.dataset.sure = '1'; del.textContent = '정말 지우기'; del.classList.add('danger');
+        } }, '지우기');
+        return h('div', { class: 'asst-link-row' },
+          h('b', {}, n),
+          h('a', { href: L[n], target: '_blank', rel: 'noopener', class: 'muted small' }, L[n].replace(/^https:\/\//, '')),
+          h('button', { class: 'btn sm', onclick: () => { editing = n; nameIn.value = n; urlIn.value = L[n]; saveBtn.textContent = '저장'; urlIn.focus(); urlIn.select(); } }, '바꾸기'),
+          del);
+      }) : [h('p', { class: 'muted small' }, '아직 저장한 학생 대화방이 없어요')]));
+    }
+    paint();
+    dlg.replaceChildren(h('div', { class: 'dlg-body' },
+      h('h3', {}, '학생별 레슨 비서 대화방 (나만 보여요)'),
+      h('p', { class: 'muted small' }, '수업 요약을 보낼 때 그 학생의 Claude 대화방을 바로 열어요. 링크는 이 기기의 설정에만 저장되고, 레슨생 화면·공유 문서·서버로 보내지 않아요.'),
+      list,
+      h('div', { class: 'asst-link-form' }, nameIn, urlIn, saveBtn), msg,
+      h('div', { class: 'dlg-actions' }, h('button', { class: 'btn', onclick: () => back ? back() : dlg.close() }, back ? '돌아가기' : '닫기'))));
+    if (!dlg.open) dlg.showModal();
+  }
+
+  // opened: 버튼을 누른 순간 이미 복사하고 대화방을 열었음 (openNow)
+  async function sendToAssistant(memo, { target = null, opened = false } = {}) {
     if (!isTeacher()) return;
     const text = assistantText(memo);
-    await copyText(text);
+    if (!opened) await copyText(text);
     // 학생별 누적 파일 (레슨 비서 프로젝트 지식에 올려두면 계속 쌓임)
     if (auto()) {
       try {
@@ -290,14 +399,12 @@ export function initArchive() {
     // 자동 기록 연결(Google 문서): 레슨 비서 프로젝트가 이 문서를 지식으로 읽어서 항상 최신 기록을 앎
     if (S.assistantHook) {
       const ok = await postToHook(text);
-      win?.close();
       toast(ok ? '✓ 레슨 비서 기록 문서(Google 문서)에 오늘 수업을 남겼어요' : '레슨 비서 기록 문서에 보내지 못했어요 — 요약은 복사해 뒀어요', { kind: ok ? '' : 'warn', timeout: 8000 });
       if (ok) return true;
     }
-    const prompt = `아래 레슨 기록을 학생 기록에 추가하고, 다음 레슨 준비할 점을 짧게 정리해 줘.\n\n${text}`;
-    const url = S.assistantUrl || `https://claude.ai/new?q=${encodeURIComponent(prompt.slice(0, 6000))}`;
-    if (win) win.location.href = url; else window.open(url, '_blank', 'noopener');
-    toast(S.assistantUrl ? '레슨 요약을 복사했어요 — 레슨 비서 대화창에 붙여넣기(⌘V) 하세요' : '레슨 비서(Claude)에 요약을 담아 열었어요. 복사도 해뒀어요', { timeout: 8000 });
+    if (!opened) window.open(assistantUrl(text, target), '_blank', 'noopener');
+    toast(target?.url ? `레슨 요약을 복사했어요 — ${target.name} 학생 레슨 비서 대화방에 붙여넣기(⌘V) 하세요`
+      : S.assistantUrl ? '레슨 요약을 복사했어요 — 레슨 비서 대화창에 붙여넣기(⌘V) 하세요' : '레슨 비서(Claude)에 요약을 담아 열었어요. 복사도 해뒀어요', { timeout: 10000 });
   }
   // Google Apps Script 웹 앱으로 전송 (응답은 못 읽는 방식이라 연결 확인은 GET으로)
   async function postToHook(text) {
@@ -335,19 +442,31 @@ export function initArchive() {
         } }, '연결 확인·저장'))));
     if (!dlg.open) dlg.showModal();
   }
-  async function assistantDialog() {
+  async function assistantDialog(memoInit = '') {
+    if (!isTeacher()) return;
     const dlg = $('#dlg');
     const memo = h('textarea', { class: 'input', rows: 3, placeholder: '오늘 수업 메모 (예: 2절 리듬 연습 필요, 숙제: 코드 전환)' });
-    const preview = h('pre', { class: 'snap-text' }, assistantText());
+    memo.value = typeof memoInit === 'string' ? memoInit : '';
+    const preview = h('pre', { class: 'snap-text' }, assistantText(memo.value.trim()));
     memo.oninput = () => { preview.textContent = assistantText(memo.value.trim()); };
+    const picker = S.assistantHook ? null : targetPicker();
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
       h('h3', {}, '레슨 비서에 보내기 (나만 보여요)'), memo, preview,
-      h('div', { class: 'row wrap' }, h('span', { class: 'muted small grow' }, S.assistantHook ? '보낼 곳: 레슨 비서 기록 문서 (Google 문서, 자동)' : S.assistantUrl ? `보낼 곳: ${S.assistantUrl}` : '보낼 곳: 새 Claude 대화'),
+      picker ? picker.el : null,
+      h('div', { class: 'row wrap' }, h('span', { class: 'muted small grow' }, S.assistantHook ? '보낼 곳: 레슨 비서 기록 문서 (Google 문서, 자동)' : ''),
         h('button', { class: 'btn sm primary', onclick: hookDialog }, S.assistantHook ? '자동 기록 연결됨' : '자동 기록 연결'),
-        h('button', { class: 'btn sm', onclick: setAssistantUrl }, '대화창 주소')),
+        h('button', { class: 'btn sm', onclick: () => linksDialog(() => assistantDialog(memo.value)) }, '학생 대화방'),
+        h('button', { class: 'btn sm', onclick: setAssistantUrl }, '공용 주소')),
       h('div', { class: 'dlg-actions' },
         h('button', { class: 'btn', onclick: () => dlg.close() }, '취소'),
-        h('button', { class: 'btn primary', onclick: () => { const w = S.assistantHook ? null : window.open('about:blank', '_blank'); dlg.close(); sendToAssistant(memo.value.trim(), w); } }, S.assistantHook ? '기록 문서에 보내기' : '복사하고 열기'))));
+        h('button', { class: 'btn primary', onclick: () => {
+          const m = memo.value.trim();
+          if (S.assistantHook) { dlg.close(); sendToAssistant(m); return; }
+          const target = picker.get();
+          if (!target) return; // 잘못된 링크 — 고치고 다시
+          openNow(m, target, dlg);
+          dlg.close(); sendToAssistant(m, { target, opened: true });
+        } }, S.assistantHook ? '기록 문서에 보내기' : '복사하고 열기'))));
     if (!dlg.open) dlg.showModal();
   }
   async function setAssistantUrl() {
@@ -364,7 +483,9 @@ export function initArchive() {
     const dlg = $('#dlg');
     const memo = isTeacher() ? h('textarea', { class: 'input', rows: 2, placeholder: '오늘 수업 메모 (레슨 비서용 · 나만 보여요)' }) : null;
     const tell = teacherLesson && students.length ? h('input', { type: 'checkbox', checked: true }) : null;
-    const toAsst = isTeacher() ? h('input', { type: 'checkbox', checked: S.assistantOn !== false }) : null;
+    const picker = isTeacher() && !S.assistantHook ? targetPicker() : null;
+    const toAsst = isTeacher() ? h('input', { type: 'checkbox', checked: S.assistantOn !== false, onchange: () => { if (picker) picker.el.hidden = !toAsst.checked; } }) : null;
+    if (picker) picker.el.hidden = !toAsst.checked;
     const status = h('div', { class: 'end-status' });
     const nNotes = noteEntries().length, nFiles = app.doc.getArray('files').length;
     const where = auto() ? `'${dir.name}/RawfiRoom' 폴더` : fsSupported() && dir ? `'${dir.name}' 폴더 (허용 필요)` : 'ZIP 파일 (다운로드)';
@@ -382,18 +503,29 @@ export function initArchive() {
       !auto() && fsSupported() ? h('button', { class: 'btn sm', onclick: async () => { if (dir ? await grant() : await pickDir()) dlg.close(), endFlow(); } }, dir ? '폴더 접근 허용 (자동 저장)' : '저장 폴더 연결 (다음부터 자동)') : null,
       memo, tell ? h('label', { class: 'row tight small' }, tell, '레슨생에게도 "기록 저장" 안내 보내기') : null,
       toAsst ? h('label', { class: 'row tight small' }, toAsst, S.assistantHook ? '레슨 비서 기록 문서에 자동으로 남기기 — 나만' : '레슨 비서(Claude)에 수업 요약 보내기 — 나만') : null,
+      picker ? picker.el : null,
       status, h('div', { class: 'dlg-actions' }, cancelBtn, skipBtn, saveBtn)));
     if (!dlg.open) dlg.showModal();
 
     async function run(save) {
+      // 레슨 비서: 버튼을 누른 이 순간에 요약 복사 + 학생 대화방 열기 (팝업 차단·복사 실패 방지)
+      let target = null, opened = false;
+      if (toAsst?.checked && picker) {
+        target = picker.get();
+        if (!target) return; // 잘못된 링크 — 고치고 다시 누르기
+        openNow(memo?.value.trim() || '', target, dlg);
+        opened = true;
+      }
       for (const b of [saveBtn, skipBtn, cancelBtn]) b.disabled = true;
       const line = t => status.append(h('div', {}, t));
-      let asstWin = null;
-      if (toAsst?.checked) { setSetting('assistantOn', true); if (!S.assistantHook) asstWin = window.open('about:blank', '_blank'); } else if (toAsst) setSetting('assistantOn', false);
+      if (toAsst) setSetting('assistantOn', !!toAsst.checked);
       if (tell?.checked) app.net.eph({ t: 'lesson-end' });
       if (app.recorder?.recording()) { line('녹화를 마무리하는 중…'); await app.recorder.stop({ silent: true }); }
       await snapshot('수업 종료');
-      if (toAsst?.checked) { await sendToAssistant(memo?.value.trim() || '', asstWin); line(S.assistantHook ? '✓ 레슨 비서 기록 문서에 남겼어요' : '✓ 레슨 비서에 요약을 보냈어요'); }
+      if (toAsst?.checked) {
+        await sendToAssistant(memo?.value.trim() || '', { target, opened });
+        line(S.assistantHook ? '✓ 레슨 비서 기록 문서에 남겼어요' : target?.url ? `✓ ${target.name} 학생 레슨 비서 대화방을 열었어요 — 요약이 복사돼 있으니 ⌘V` : '✓ 레슨 비서에 요약을 보냈어요');
+      }
       if (!save) return app.leave();
       line('저장하는 중…');
       const r = auto() ? await saveAll({ quiet: true }) : await saveZip();
@@ -462,6 +594,7 @@ export function initArchive() {
       isTeacher() && app.mode === 'lesson' ? { label: `이번 수업: ${app.course?.info().week ? app.course.info().week + '주차' : '주차 미정'}`, hint: '바꾸기', icon: 'calendar', onClick: () => setTimeout(() => app.course.pick(), 0) } : null,
       isTeacher() ? { sep: true } : null,
       isTeacher() ? { label: '레슨 비서에 보내기', hint: '나만', icon: 'share', onClick: assistantDialog } : null,
+      isTeacher() ? { label: '학생별 레슨 비서 대화방', hint: '나만', icon: 'users', onClick: () => setTimeout(() => linksDialog(), 0) } : null,
       isTeacher() && app.mode === 'lesson' ? { label: '레슨생 기기에 수업 기록 저장시키기', icon: 'users', disabled: !app.peers.size, onClick: () => { app.net.eph({ t: 'archive-now' }); toast('레슨생 기기에 저장을 요청했어요'); } } : null,
       { sep: true },
       { label: '수업 마치기 (저장 후 나가기)', icon: 'leave', onClick: endFlow },
@@ -471,7 +604,7 @@ export function initArchive() {
     ], { align: 'right' });
   };
   paint();
-  app.archive = { saveAll, saveZip, saveNow, endFlow, snapshot, openBackups, assistantDialog, hookDialog };
+  app.archive = { saveAll, saveZip, saveNow, endFlow, snapshot, openBackups, assistantDialog, hookDialog, linksDialog: () => linksDialog() };
 }
 
 // ── 압축 없는 ZIP 만들기 (외부 라이브러리 없이, 한글 파일명 UTF-8) ──

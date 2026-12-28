@@ -29,6 +29,7 @@
 | `tools/lesson-assistant.gs` | 레슨 비서용 Google 문서 기록 Apps Script (템플릿) |
 
 ## 최근 작업
+- 2026-12-28 레슨 비서 학생별 대화방(archive.js): 학생마다 Claude 대화방 링크(https://claude.ai/ 만)를 선생님 기기 설정 `assistantLinks`(localStorage `lr.settings`)에만 저장 — Yjs·서버로 안 보냄, 레슨생 화면엔 안 보임. 수업 마치기·'레슨 비서에 보내기'에서 학생('학생:' 줄 기준)이 1명이면 그 대화방, 0명·여러 명이면 고르게 함, 링크가 없으면 그 자리에서 한 번 물어보고 저장(비우면 예전처럼 공용 주소/새 대화). 버튼을 누른 순간 요약 복사 + 창 열기(예전엔 수업 마치기에서 녹화 정리 뒤에 복사해서 새 창에 포커스가 넘어가 복사가 실패할 수 있었음). 수업 기록 메뉴·빠른 이동 '학생별 레슨 비서 대화방'에서 보기·바꾸기·지우기. Google 문서 자동 기록(assistantHook)·공용 주소(assistantUrl)는 그대로
 - 2026-12-20 합주 탭에 '버퍼 크기' 추가: 수신(지터) 버퍼 최소값 가장 작게/10/20/40/80ms (`jamJb`, receiver.jitterBufferTarget, 바로 적용), 내 기기 출력 버퍼 자동/가장 작게/10/20/40ms (`outBuf`, AudioContext latencyHint, 다시 입장하면 적용 · '지금 다시 입장' 버튼). 동료 뮤지션용 합주 안내 문서(Claude Docs) 작성
 - 2026-12-20 '내 피아노 직접 샘플링'은 너무 번거로워서 없앰. 대신 고음질 그랜드를 직접 만들어 우리 서버에 넣음: Salamander Grand Piano V3(Yamaha C5, CC-BY 3.0, sfzinstruments/SalamanderGrandPiano) 30음 × 세기 3단계(v5/v10/v15) → 32kHz·3.5~7초·AAC 128k, `public/samples/grand/<midi>-<층>.m4a` 90개 약 5MB (+CREDITS.txt). 각 샘플의 실제 크기(RMS)로 세기 층 경계를 dB 보간해서 벨로시티 1~127이 매끄럽게 커짐. 메모리: Mac 3단계 약 110MB, iPad 등은 2단계. 외부 사이트(tonejs) 의존 없앰
 - 2026-12-20 Logic·지연 한계 해결 3가지: ① SonoBus 연동(sonobus.js, 합주 탭 맨 위 카드): 방마다 그룹 이름 `rawfi-<방코드>`·비밀번호(Y 'sono')를 양쪽에 보여주고 복사, 선생님용 Logic Stereo Out에 SonoBus AU 넣기·레슨생 앱 안내, 'SonoBus 모드'(모두에게 적용)를 켜면 RawfiRoom 상대 목소리·Logic 소리를 꺼서 이중 재생 방지(화면 공유 소리·녹화는 그대로) ② 내 피아노(pianos.js·sampler.js, 악기 탭): IAC로 A0~C8 단3도 간격 × 세기 2~3단계를 자동으로 쳐서 BlackHole로 녹음(타이밍은 AudioWorklet이 세서 Chrome이 뒤에 있어도 정확) → Opus(WebCodecs)로 압축해 IndexedDB 보관(60개 ≈ 5MB) → 자료함 서버로 올려 Y 'instr'로 공유 → 상대 기기에서 '<이름>의 피아노'로 바로 재생(네트워크 왕복 없음). 상대가 'mine'을 치면 내 쪽은 'peer-mine'으로 재생, 없으면 그랜드로 대신 ③ 고음질 그랜드 피아노(Salamander V3, CC-BY, tonejs.github.io에서 처음 한 번 받아 Cache API 보관, 음역별로 잘라 메모리 약 70MB, 세기에 따라 밝기 필터)를 기본 악기로. 예전 합성 피아노는 '피아노 (가벼운 합성음)'
@@ -54,6 +55,7 @@
 - 2026-12-02 주차·날짜·이름 기록, 레슨 비서 Google 문서 연동, 막힌 네트워크 대응, 백업 복원
 
 ## 남은 일 / 확인 못 한 것
+- [ ] 레슨 비서 학생별 대화방: Safari·iPad에서 '복사하고 열기' 뒤 클립보드에 요약이 들어 있는지 실제 확인 필요 (Chrome 계열 미리보기에서는 확인함)
 - [ ] 레슨 비서 자동 기록: 사용자가 Apps Script(`tools/lesson-assistant.gs`, 문서 ID가 채워진 사본은 맥북 iCloud `data/`에만 있음)를 배포하고 URL을 앱에 넣어야 함. claude.ai 레슨 비서 프로젝트에 Google 문서 "RawfiRoom 레슨 기록 (레슨 비서용)" 추가도 필요
 - [ ] TURN 중계: Cloudflare 등 무료 계정 키를 Render 환경 변수에 넣어야 함 (README 참고)
 - [ ] 실제 기기 확인 못 함: 카메라·마이크·Logic 소리, 입장 알림, 헤드폰 감지, 실제 iPad

@@ -30,7 +30,7 @@ export function initQuick(tabs) {
     { label: '상대가 에코가 들린대요 (내 에코 제거 켜기)', icon: 'mic', run: () => app.echo?.fixMine() },
     { label: '수업 기록 저장', icon: 'download', run: () => app.archive?.saveNow() },
     { label: '백업 기록에서 복원', icon: 'undo', run: () => app.archive?.openBackups() },
-    ...(app.me?.role === 'teacher' ? [{ label: '레슨 비서에 보내기 (나만)', icon: 'share', run: () => app.archive?.assistantDialog() }] : []),
+    ...(app.me?.role === 'teacher' ? [{ label: '레슨 비서에 보내기 (나만)', icon: 'share', run: () => app.archive?.assistantDialog() }, { label: '학생별 레슨 비서 대화방 (나만)', icon: 'users', run: () => app.archive?.linksDialog() }] : []),
     { label: '수업 마치기 (저장 후 나가기)', icon: 'leave', run: () => app.archive?.endFlow() },
     { label: '초대 링크', icon: 'link', run: () => $('#btnInvite').click() },
     { label: '둘러보기 다시 보기', icon: 'bolt', run: () => app.startTour?.() },
