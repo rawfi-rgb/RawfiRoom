@@ -62,7 +62,7 @@
 
 ## 남은 일 / 확인 못 한 것
 - [ ] 기타 로직 프로 탭: 실제 두 기기로 '내 화면 보여주기' 선명도, iPad Safari에서 앱 소리·크기 확인 필요 (로컬은 가짜 앱 화면과 Chromium 두 창으로 확인). 선생님이 고른 스케일·보이싱을 레슨생 앱에 자동으로 맞추려면 기타 로직 프로 쪽 코드에도 postMessage 받기가 필요함
-- [ ] HOST_SECRET: render.yaml에 generateValue로 넣었지만 Render가 Blueprint 동기화를 안 하면 대시보드 Environment에 직접 넣어야 함. 확인: /api/config 의 hostSigned
+- [x] HOST_SECRET: 2026-12-29 Render 대시보드 Environment에 직접 넣음 (Blueprint 동기화는 안 됨). /api/config hostSigned: true 확인, 실제 서버에서 새 방 진짜 키 → 선생님, 아무 키 → 레슨생 확인. **값을 바꾸면 새 방들의 선생님 키가 모두 안 맞게 되니 바꾸지 말 것**
 - [ ] 예전에 만든 방(서명 없는 코드)은 서버가 잠든 뒤 아무 키로 먼저 들어오면 선생님이 될 위험이 남음 → 학생마다 새 방 권장
 - [ ] 서버 첫 접속 30초(잠듦): 무료로는 앱에서 못 줄임. 선택지: Render Starter(유료) / 외부 핑(무료, Render 정책 확인 필요) / 다른 호스팅
 - [ ] PDF 악보 뷰어(pdf.js)는 아직 cdnjs — 막힌 네트워크에선 PDF만 안 열림(안내는 나옴)
