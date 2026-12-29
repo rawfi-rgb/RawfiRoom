@@ -224,33 +224,63 @@ export async function startScreen() {
     });
     const vt = s.getVideoTracks()[0], vs = vt?.getSettings() || {};
     if (vs.width > 1920 || vs.height > 1080) await vt.applyConstraints({ width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } }).catch(() => {});
-    // 이미 공유 중이면 트랙만 바꿔 끼움 → 재연결 없이 즉시 다른 창/화면으로 전환
-    const old = media.screen;
-    media.screen = s;
-    for (const t of s.getTracks()) {
-      if (t.kind === 'video') t.contentHint = 'detail';
-      else t.contentHint = 'music';
-      t.addEventListener('ended', () => { if (media.screen === s) stopScreen(); });
-      if (t.kind === 'audio') app.rtc?.setTrack('screen', t, 'audio');
-    }
-    await applyScreenVideo();
-    if (isMonitor() && cropSupported()) {
-      if (screenCrop) toast('지난번에 고른 영역만 공유하고 있어요', { timeout: 7000, actions: [{ label: '영역 바꾸기', fn: chooseScreenRegion }, { label: '전체 화면 보이기', fn: () => setScreenCrop(null) }] });
-      else toast('전체 화면을 공유 중이에요. Logic과 플러그인 창 부분만 크고 선명하게 보내려면 영역을 고르세요.', { timeout: 9000, actions: [{ label: '영역 고르기', fn: chooseScreenRegion }] });
-    }
-    if (old) {
-      if (!s.getAudioTracks().length && old.getAudioTracks().length) app.rtc?.setTrack('screen', null, 'audio');
-      for (const t of old.getTracks()) t.stop();
-    }
-    emit('local-media');
+    await useScreen(s);
   } catch (e) {
     if (e.name !== 'NotAllowedError') toast('화면 공유 실패: ' + e.message, { kind: 'warn' });
+  }
+}
+// 받은 화면을 보내기 시작. 이미 공유 중이면 트랙만 바꿔 끼움 → 재연결 없이 즉시 다른 창/화면으로 전환
+async function useScreen(s, el = null) {
+  const old = media.screen;
+  media.screen = s; media.screenEl = el;
+  for (const t of s.getTracks()) {
+    if (t.kind === 'video') t.contentHint = 'detail';
+    else t.contentHint = 'music';
+    t.addEventListener('ended', () => { if (media.screen === s) stopScreen(); });
+    if (t.kind === 'audio') app.rtc?.setTrack('screen', t, 'audio');
+  }
+  await applyScreenVideo();
+  if (isMonitor() && cropSupported()) {
+    if (screenCrop) toast('지난번에 고른 영역만 공유하고 있어요', { timeout: 7000, actions: [{ label: '영역 바꾸기', fn: chooseScreenRegion }, { label: '전체 화면 보이기', fn: () => setScreenCrop(null) }] });
+    else toast('전체 화면을 공유 중이에요. Logic과 플러그인 창 부분만 크고 선명하게 보내려면 영역을 고르세요.', { timeout: 9000, actions: [{ label: '영역 고르기', fn: chooseScreenRegion }] });
+  }
+  if (old) {
+    if (!s.getAudioTracks().length && old.getAudioTracks().length) app.rtc?.setTrack('screen', null, 'audio');
+    for (const t of old.getTracks()) t.stop();
+  }
+  emit('local-media');
+}
+// ── 이 페이지의 한 부분(el)만 공유 (기타 로직 프로 '내 화면 보여주기') ──
+// Element Capture(위에 뜬 창은 안 찍힘)를 먼저 쓰고, 안 되면 Region Capture. 둘 다 Mac·PC Chrome 계열 전용
+export const elementShareSupported = () => screenSupported() && ('RestrictionTarget' in window || 'CropTarget' in window);
+export async function startElementShare(el) {
+  let s = null;
+  try {
+    s = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 30 } }, audio: false,
+      preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude', monitorTypeSurfaces: 'exclude',
+    });
+    const t = s.getVideoTracks()[0];
+    let ok = false;
+    if ('RestrictionTarget' in window && t.restrictTo) try { await t.restrictTo(await window.RestrictionTarget.fromElement(el)); ok = true; } catch {}
+    if (!ok && 'CropTarget' in window && t.cropTo) try { await t.cropTo(await window.CropTarget.fromElement(el)); ok = true; } catch {}
+    if (!ok) { // 다른 탭·창을 골랐으면 잘라낼 수 없음 → 엉뚱한 화면이 나가지 않게 멈춤
+      for (const x of s.getTracks()) x.stop();
+      toast("'이 탭'을 골라 주세요. 다른 창을 보여주려면 화면 공유 버튼을 쓰세요.", { kind: 'warn', timeout: 7000 });
+      return false;
+    }
+    await useScreen(s, el);
+    return true;
+  } catch (e) {
+    for (const x of s?.getTracks() || []) x.stop();
+    if (e.name !== 'NotAllowedError') toast('화면 공유 실패: ' + e.message, { kind: 'warn' });
+    return false;
   }
 }
 export function stopScreen() {
   const s = media.screen;
   if (!s) return;
-  media.screen = null; media.screenView = null;
+  media.screen = null; media.screenView = null; media.screenEl = null;
   crop?.stop(); crop = null; screenCrop = null;
   for (const t of s.getTracks()) { app.rtc?.setTrack('screen', null, t.kind); t.stop(); }
   emit('local-media');

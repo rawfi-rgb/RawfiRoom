@@ -87,7 +87,7 @@ export function initInstruments(pane) {
   const octGroup = h('div', { class: 'oct' },
     h('button', { class: 'icon-btn sm', title: '옥타브 내림 (Z)', html: icon('chevL', 18), onclick: () => shift(-1) }), rangeLbl,
     h('button', { class: 'icon-btn sm', title: '옥타브 올림 (X)', html: icon('chevR', 18), onclick: () => shift(1) }));
-  const collapse = h('button', { class: 'icon-btn sm', title: '건반 접기/펴기', onclick: () => setDock(!S.dockOpen) });
+  const collapse = h('button', { class: 'icon-btn sm', title: '건반 접기/펴기', onclick: () => setDock($('#dock').classList.contains('closed')) });
   $('#dockBar').append(viewSeg, octGroup, pedal, instSel, h('span', { class: 'spacer' }), midiDot, collapse);
 
   function shift(o) { setSetting('kbStart', kb.shift(o)); }
@@ -98,10 +98,11 @@ export function initInstruments(pane) {
     for (const b of viewSeg.children) b.classList.toggle('active', b.dataset.v === v);
     if (v === 'keys') kb.render(true);
   }
+  app.paintDock = () => { collapse.innerHTML = icon($('#dock').classList.contains('closed') ? 'chevU' : 'chevD', 18); };
   function setDock(open) {
     setSetting('dockOpen', open);
     $('#dock').classList.toggle('closed', !open);
-    collapse.innerHTML = icon(open ? 'chevD' : 'chevU', 18);
+    app.paintDock();
   }
   setView(S.dockView); setDock(S.dockOpen);
 

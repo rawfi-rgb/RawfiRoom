@@ -156,7 +156,8 @@ export function initStage() {
       items.push({ key: id + ':cam', name: p.name + (p.role === 'teacher' && app.mode === 'lesson' ? ' · 선생님' : ''), stream: md.cam || null,
         video: !!md.cam?.getVideoTracks().length && ps.cam !== false, micOff: ps.mic === false, daw: !!md.daw, remote: true });
     }
-    if (media.screen) items.push({ key: 'me:screen', name: '내 화면 (공유 중)', stream: media.screenView || media.screen, screen: true, local: true });
+    // 이 페이지의 일부(기타 로직 프로)를 보여주는 중이면 내 화면에 이미 보이므로 타일로 또 띄우지 않음 (상대 얼굴이 가려지지 않게)
+    if (media.screen && !media.screenEl) items.push({ key: 'me:screen', name: '내 화면 (공유 중)', stream: media.screenView || media.screen, screen: true, local: true });
     if (previewTrack !== media.cam) { previewTrack = media.cam; preview = media.cam ? new MediaStream([media.cam]) : null; }
     items.push({ key: 'me:cam', name: `${app.me?.name || '나'} (나)`, stream: preview, video: !!media.cam && media.camOn, micOff: !media.micOn || !media.mic, mirror: true, local: true, daw: !!media.daw });
 

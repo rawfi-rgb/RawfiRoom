@@ -973,3 +973,22 @@ body.score-full-on .panel { container-type: normal; }
 .asst-link-row a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .asst-link-form { display: grid; grid-template-columns: 1fr 2fr auto; gap: 6px; }
 @media (max-width: 560px) { .asst-link-form { grid-template-columns: 1fr; } .asst-link-row { grid-template-columns: 1fr auto auto; } .asst-link-row a { grid-column: 1 / -1; grid-row: 2; } }
+
+/* ── 기타 로직 프로 탭 ── */
+.glp-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
+.glp-bar > * { flex: none; }
+.glp-bar .spacer { flex: 1; }
+.glp-bar a.btn { text-decoration: none; }
+.glp-bar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.glp-bar .btn.active { background: var(--accent-soft); border-color: rgba(255,59,78,.5); color: #FF8A95; }
+.glp-frame { flex: 1; min-height: 0; display: flex; isolation: isolate; background: #0c0a0b; }
+.glp-frame iframe { flex: 1; width: 100%; height: 100%; border: 0; display: block; }
+@container panel (max-width: 720px) { .glp-hint { display: none; } }
+@container panel (max-width: 520px) { .glp-bar .glp-txt { display: none; } .glp-bar .btn.primary .glp-txt { display: inline; } }
+/* 지판이 넓게: 영상은 왼쪽 좁은 줄 (가로 화면만, '탭 크게'일 땐 이미 넓음) */
+@media (min-width: 1101px), (min-width: 821px) and (orientation: landscape) {
+  .room.glp-wide:not(.focus) .main { grid-template-columns: clamp(220px, 20%, 320px) 8px minmax(0, 1fr); }
+  .room.glp-wide:not(.focus) .controls { flex-wrap: wrap; gap: 6px; }
+}
+/* iPad '탭 크게': 떠 있는 버튼이 앱 아래쪽 메트로놈을 가리지 않게 */
+body.tablet .room.focus .tab-pane[data-pane="glp"] { padding-bottom: 92px; }

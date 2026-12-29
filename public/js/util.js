@@ -136,6 +136,7 @@ const P = {
   viewSide: '<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>',
   viewLogic: '<rect x="3" y="4" width="13" height="16" rx="1.5"/><rect x="18" y="4" width="3" height="7" rx="1"/><rect x="18" y="13" width="3" height="7" rx="1"/>',
   ratio: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M7 11V9h3M17 13v2h-3"/>',
+  guitar: '<path d="M20 3l-8 8M18 2l4 4M12.6 9.4a3.6 3.6 0 0 0-5 .6c-.6.8-1.5 1-2.4 1.3a4.6 4.6 0 1 0 7.5 7.5c.3-.9.5-1.8 1.3-2.4a3.6 3.6 0 0 0 .6-5z"/><circle cx="9.2" cy="14.8" r="1.4"/>',
   metronome: '<path d="M9 3h6l4 18H5zM12 16l5-9M8 16h8"/>',
   bolt: '<path d="M9 9V6a3 3 0 1 0-3 3h3zm0 0v6m0-6h6m-6 6H6a3 3 0 1 0 3 3v-3zm0 0h6m0-6V6a3 3 0 1 1 3 3h-3zm0 0v6m0 0h3a3 3 0 1 1-3 3v-3z"/>',
   edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>',

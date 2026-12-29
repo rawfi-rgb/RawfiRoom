@@ -21,6 +21,7 @@ import { initMetro } from './metro.js';
 import { initShare } from './share.js';
 import { initArchive } from './archive.js';
 import { initDawSync } from './dawsync.js';
+import { initGlp } from './glp.js';
 import { initQuick, initKeysTab } from './quick.js';
 import { initRelay, checkNetwork, showNetHelp } from './relay.js';
 import { initLessonLog } from './lessonlog.js';
@@ -37,6 +38,7 @@ const TABS = [
   { id: 'sched', label: '일정', short: '일정', icon: 'calendar' },
   { id: 'settings', label: '설정', short: '설정', icon: 'gear' },
   { id: 'keys', label: '단축키', short: '단축키', icon: 'bolt' },
+  { id: 'glp', label: '기타 로직 프로', short: '기타', icon: 'guitar', after: 'inst' }, // 숫자 단축키는 9 (기존 1~8은 그대로), 자리는 악기 바로 아래
 ];
 const MODE_TEXT = {
   teacher: { title: '선생님 모드로 입장', desc: 'Logic Pro 연결, 레슨생 필기·페이지·저장 권한을 내가 이끌어요.' },
@@ -412,6 +414,7 @@ async function join(roomId, name, hostKey, wantMode) {
   initFiles(pane('files'));
   initSchedule(pane('sched'));
   initSettings(pane('settings'));
+  initGlp(pane('glp'));
   initTopbar();
   initMetro();
   initShare();
@@ -442,8 +445,10 @@ const pane = id => $(`.tab-pane[data-pane="${id}"]`);
 function buildTabs() {
   const nav = $('#tabs'), body = $('#tabBody');
   for (const t of TABS) {
-    nav.append(h('button', { class: 'tab', role: 'tab', 'data-tab': t.id, 'aria-label': t.label, onclick: () => showTab(t.id) },
-      h('span', { html: icon(t.icon, 22) }), h('span', { class: 'tab-label' }, t.short || t.label), h('i', { class: 'dot' })));
+    const btn = h('button', { class: 'tab', role: 'tab', 'data-tab': t.id, 'aria-label': t.label, onclick: () => showTab(t.id) },
+      h('span', { html: icon(t.icon, 22) }), h('span', { class: 'tab-label' }, t.short || t.label), h('i', { class: 'dot' }));
+    const prev = t.after && $(`.tab[data-tab="${t.after}"]`, nav);
+    if (prev) prev.after(btn); else nav.append(btn);
     body.append(h('div', { class: 'tab-pane', 'data-pane': t.id, role: 'tabpanel' }));
   }
   nav.append(h('span', { class: 'rail-spacer' }),
@@ -706,7 +711,7 @@ function joinAlerts() {
 function startTour(force = false) {
   if (!force && store.get('lr.tourDone', false)) return;
   const steps = [
-    ['#tabs', '이 줄에서 악보·가사·악기·합주·자료·일정을 오가요. 숫자 1~8로도 바로 가요.'],
+    ['#tabs', '이 줄에서 악보·가사·악기·합주·자료·일정을 오가요. 숫자 1~9로도 바로 가요.'],
     ['#btnMetro', '메트로놈을 켜면 모두의 기기에서 같은 순간에 울려요.'],
     ['#btnShare', '사진·음원·악보를 바로 보내요. 화면에 끌어다 놓거나 붙여넣기(⌘V)도 돼요.'],
     ['.controls', '마이크·카메라·화면 공유·Logic 공유는 여기서 켜고 꺼요.'],
@@ -752,7 +757,7 @@ function initGutter() {
   const saved = store.get(SW, store.get('lr.stageW', null));
   if (saved) main.style.setProperty('--stage-w', saved);
   let drag = false;
-  g.addEventListener('pointerdown', e => { drag = true; g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointerdown', e => { drag = true; $('#room').classList.remove('glp-wide'); g.setPointerCapture(e.pointerId); });
   g.addEventListener('pointermove', e => {
     if (!drag) return;
     const r = main.getBoundingClientRect();
