@@ -1,5 +1,5 @@
 // 악보 탭: PDF/이미지/빈 오선지 + 실시간 공동 필기 (Apple Pencil 지원)
-import { app, h, icon, uid, toast, menu, closeMenu, on, confirmDialog, promptDialog, setSetting, download, isTeacher, canLead } from './util.js';
+import { app, h, icon, uid, toast, menu, closeMenu, on, emit, confirmDialog, promptDialog, setSetting, download, isTeacher, canLead } from './util.js';
 
 // 선생님이 정하는 권한 (Y 'perm'): studentInk(레슨생 필기 허용), lockPages(레슨생 페이지 고정)
 import { uploadFile, addFileRecord } from './files.js';
@@ -349,6 +349,7 @@ export function initScore(pane) {
     const s = cur();
     const token = ++st.token;
     empty.hidden = !!s; view.hidden = !s; bar.classList.toggle('disabled', !s);
+    if (!!app.scoreOpen !== !!s) { app.scoreOpen = !!s; emit('score-open'); } // 악보를 띄우면 악보 칸을 넓게 (layout.js)
     libBtn.querySelector('.lib-name').textContent = s ? s.name : '악보함';
     if (!s) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);

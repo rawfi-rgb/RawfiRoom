@@ -11,7 +11,7 @@ const DEFAULTS = {
   inst: 'grand', synthVol: 0.8, reverb: 0.18,
   midiInputs: null, midiOut: '',
   sendMidiIn: true, monitorMidiIn: false, remoteToSynth: true, remoteToMidiOut: false, localToMidiOut: false, letPeerSynth: true,
-  penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, focus: false, tab: 'score', noteFont: 18,
+  penOnly: 'auto', dockView: 'keys', kbStart: 48, dockOpen: true, scoreDock: false, focus: false, tab: 'score', noteFont: 18,
   jamLowLatency: false, metroVol: 0.7, barAdj: 0,
   jamJb: 0, outBuf: 'auto', // 버퍼 크기: 수신 지터 버퍼 최소값(ms, 0=가장 작게), 내 기기 출력 버퍼('auto'|0|10|20|40 ms)
   view: 'logic', ratio: 'fill', look: 'natural', smooth: 0, autoLight: true,
@@ -183,6 +183,7 @@ export function menu(anchor, items, { align = 'left', className = '' } = {}) {
   m.style.left = x + 'px'; m.style.top = y + 'px';
   openMenuEl = m; openAnchor = anchor;
   setTimeout(() => document.addEventListener('pointerdown', outside, true));
+  document.addEventListener('keydown', escMenu);
   return m;
 }
 function outside(e) {
@@ -191,9 +192,16 @@ function outside(e) {
     closeMenu();
   }
 }
+// Esc로 메뉴 닫기 (창보다 먼저, 누르던 버튼으로 돌아감)
+function escMenu(e) {
+  if (e.key !== 'Escape' || !openMenuEl) return;
+  e.preventDefault(); e.stopPropagation();
+  const back = openAnchor; closeMenu(); back?.focus?.({ preventScroll: true });
+}
 export function closeMenu() {
   openMenuEl?.remove(); openMenuEl = null; openAnchor = null;
   document.removeEventListener('pointerdown', outside, true);
+  document.removeEventListener('keydown', escMenu);
 }
 
 // 간단한 입력/확인 다이얼로그 (iPad에서도 깔끔하게)

@@ -25,7 +25,7 @@ export function initShare() {
     onchange: () => { shareFiles([...input.files]); input.value = ''; } });
   document.body.append(input);
   const btn = $('#btnShare');
-  btn.replaceChildren(h('span', { html: icon('share', 16) }), h('span', { class: 'hide-narrow' }, '공유'));
+  btn.replaceChildren(h('span', { html: icon('share', 16) }), h('span', { class: 'tb-lbl' }, '공유'));
   btn.title = '사진·음원·악보 바로 공유 (끌어다 놓기·붙여넣기도 돼요)';
   btn.onclick = () => input.click();
 

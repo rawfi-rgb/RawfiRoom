@@ -85,7 +85,8 @@ export function initStage() {
         paint(); return box;
       })() },
       ...(app.setStageW && !S.focus ? [{ sep: true }, { title: '영상 영역 크기' },
-        ...[[36, '좁게'], [58, '넓게'], [null, '가장 넓게 (기본)']].map(([p, l]) => ({ label: l, checked: (app.stageW() || 80) === (p || 80), onClick: () => app.setStageW(p) }))] : []),
+        ...(S.tab === 'score' && app.scoreOpen ? [{ label: '악보를 넓게 (기본)', checked: app.isWide(), onClick: () => app.setScoreSplit(false) }] : []),
+        ...[[36, '좁게'], [58, '넓게'], [null, S.tab === 'score' && app.scoreOpen ? '가장 넓게' : '가장 넓게 (기본)']].map(([p, l]) => ({ label: l, checked: !app.isWide() && (app.stageW() || 80) === (p || 80), onClick: () => { app.setStageW(p); app.setScoreSplit(true); } }))] : []),
     ], { align: 'right' });
   }
   app.stage = { cycleView() { const i = VIEWS.findIndex(v => v.id === viewNow()); setView(VIEWS[(i + 1) % VIEWS.length].id); }, viewMenu, setView, setRatio, cycle() { if (!lastItems.length) return; const i = lastItems.findIndex(x => x.key === curMain); pinned = lastItems[(i + 1) % lastItems.length].key; render(); toast(`큰 화면: ${lastItems.find(x => x.key === pinned)?.name}`, { timeout: 1500 }); } };

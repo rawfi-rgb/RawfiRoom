@@ -220,7 +220,7 @@ export function initRecorder() {
       btn.title = '녹화 정지';
     } else {
       btn.classList.remove('recording');
-      btn.replaceChildren(h('span', { html: icon('rec', 16) }), h('span', { class: 'hide-narrow' }, '녹화'));
+      btn.replaceChildren(h('span', { html: icon('rec', 16) }), h('span', { class: 'tb-lbl' }, '녹화'));
       btn.title = '수업 녹화';
     }
     const others = [...remoteRec.values()].filter(Boolean);

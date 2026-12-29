@@ -686,7 +686,7 @@ body[data-role="teacher"] .week-chip { cursor: pointer; }
 .panel .tab-body { border-radius: 16px; }
 .toolbar { border-bottom-color: var(--line); }
 .score-view { background: var(--bg2); }
-.tool-btn.active, .tools .active { color: #FF6B7A; }
+.tool-btn.active, .tools .active { color: #fff; }
 .dock { background: var(--bg); border-top: 1px solid var(--line); }
 .fold { background: var(--panel); border-color: var(--line); }
 .card { background: var(--panel); border-color: var(--line); }
@@ -992,3 +992,55 @@ body.score-full-on .panel { container-type: normal; }
 }
 /* iPad '탭 크게': 떠 있는 버튼이 앱 아래쪽 메트로놈을 가리지 않게 */
 body.tablet .room.focus .tab-pane[data-pane="glp"] { padding-bottom: 92px; }
+
+/* ════════ 디자인 점검 (2026-12-29) ════════ */
+/* 상단 버튼: 그림 아래 짧은 이름 */
+.tb-right .btn.sm { flex: none; }
+.tb-right .btn.sm:has(> .tb-lbl) { flex-direction: column; gap: 2px; width: auto; min-width: 46px; height: 44px; min-height: 44px; padding: 0 6px; }
+.tb-lbl { font-size: 11px; line-height: 1.1; font-weight: 600; letter-spacing: -.01em; }
+.tb-right .end-btn, .tb-right .metro-top { height: 44px; min-height: 44px; }
+.tb-right .end-btn { gap: 0; }
+.tb-left { flex: 0 1 auto; }
+.tb-right { margin-left: auto; }
+/* 좁은 화면: 모드·주차는 이름을 누르면 나오는 메뉴로 */
+@media (max-width: 1100px) {
+  .topbar { gap: 10px; }
+  .mode-badge, .week-chip { display: none !important; }
+  .tb-left { overflow: hidden; gap: 10px; }
+  .sess { cursor: pointer; border-radius: 10px; min-height: 44px; justify-content: center; }
+  .sess-top strong { max-width: none; }
+  .sess-top::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0 -2px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
+  .rec-badge { font-size: 0; padding: 4px; flex: none; }
+  .rec-badge::before { content: ""; display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+}
+@media (max-width: 900px) {
+  .topbar { padding-left: 10px; padding-right: 10px; }
+  .tb-right { gap: 5px !important; }
+  .tb-right .rec-btn.recording ~ .btn .tb-lbl { font-size: 10.5px; }
+  .topbar:has(.rec-btn.recording) .lesson-timer { display: none; } /* 녹화 시간이 대신 보임 */
+}
+@media (max-width: 780px) and (min-width: 701px) { .lesson-timer { display: none; } }
+/* 맥 '탭 크게': 작은 영상 창에 단추 7개가 다 들어가게 */
+.room.focus .stage { width: 336px; height: 256px; }
+@media (orientation: portrait) and (max-width: 1100px), (max-width: 820px) { body:not(.tablet) .room.focus .stage { width: min(336px, calc(100vw - 24px)); height: 230px; } }
+/* 휴대폰: 악보를 띄우면 영상은 위쪽 낮은 줄로 */
+@media (max-width: 700px) {
+  .room.score-on:not(.focus) .main { grid-template-rows: 112px minmax(0, 1fr); padding: 8px; gap: 6px; }
+  .room.score-on:not(.focus) .stage { flex-direction: row; flex-wrap: nowrap; padding: 6px; gap: 6px; }
+  .room.score-on:not(.focus) .stage-main { flex: 1 1 0; height: 100%; }
+  .room.score-on:not(.focus) .stage-strip { width: 84px; height: 100%; }
+  .room.score-on:not(.focus) .controls { flex: none; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; padding: 0; border: 0; background: none; align-content: center; }
+  .room.score-on:not(.focus) .ctrl { width: 44px; height: 44px; }
+  .room.score-on:not(.focus) .ctrl.unsupported { display: none; }
+  .room.score-on:not(.focus) .waiting { display: none; }
+}
+/* 휴대폰: 위 단추를 한 줄에 모두 (마치기가 화면 밖으로 밀리지 않게) */
+@media (max-width: 700px) {
+  .tb-right { width: 100%; gap: 3px !important; }
+  .tb-right .btn.sm:has(> .tb-lbl), .tb-right .btn.sm.metro-top, .tb-right .btn.sm.rec-btn { flex: 1 1 0; min-width: 0; padding: 0 2px; }
+  .metro-top { flex-direction: column; gap: 1px !important; }
+  .metro-top .metro-bpm { font-size: 12px; line-height: 1.1; }
+  .tb-right .rec-btn.recording { flex-direction: column; gap: 1px; font-size: 11px; line-height: 1.1; white-space: nowrap; }
+  .tb-right .end-btn { flex: none; padding: 0 9px; }
+  .end-long { display: none; }
+}

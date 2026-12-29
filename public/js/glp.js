@@ -63,25 +63,10 @@ export function initGlp(pane) {
     toast(`${peerName(m.from)}${app.mode === 'lesson' ? ' 선생님' : '님'}이 기타 로직 프로를 열었어요`, { timeout: 6000, actions: [{ label: '보던 탭으로', fn: () => app.showTab(back) }] });
   });
 
-  // ── 지판이 넓게 보이도록: 이 탭에선 영상을 왼쪽 좁은 줄로, 아래 건반은 접어 둠 (탭을 나가면 원래대로)
-  // 상대가 화면을 보여주는 중이면 그 화면이 커야 하므로 넓히지 않음
-  const remoteScreens = new Set();
-  let wide = false, folded = false;
-  function layout() {
-    const here = S.tab === 'glp', want = here && !remoteScreens.size;
-    if (want !== wide) { wide = want; $('#room').classList.toggle('glp-wide', want); }
-    if (here === folded) return;
-    folded = here;
-    $('#dock').classList.toggle('closed', here || !S.dockOpen);
-    app.paintDock?.();
-  }
-  on('remote-media', ({ id, media: md }) => { remoteScreens[md.screen?.getVideoTracks().length ? 'add' : 'delete'](id); layout(); });
-  on('peer-left', id => { remoteScreens.delete(id); layout(); });
-
+  // 지판이 넓게 보이도록 영상을 좁히고 건반을 접는 일은 layout.js가 해요
   on('tab', id => {
     if (id === 'glp') load();
     else if (sharing()) { stopScreen(); toast('기타 로직 프로 보여주기를 끝냈어요', { timeout: 2500 }); } // 탭이 가려지면 상대 화면이 멈춰 보이므로
-    layout();
   });
   for (const ev of ['mode', 'role', 'peers', 'local-media']) on(ev, paint);
   paint();

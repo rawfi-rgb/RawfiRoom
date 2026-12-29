@@ -22,6 +22,7 @@ import { initShare } from './share.js';
 import { initArchive } from './archive.js';
 import { initDawSync } from './dawsync.js';
 import { initGlp } from './glp.js';
+import { initLayout } from './layout.js';
 import { initQuick, initKeysTab } from './quick.js';
 import { initRelay, checkNetwork, showNetHelp } from './relay.js';
 import { initLessonLog } from './lessonlog.js';
@@ -33,12 +34,12 @@ const TABS = [
   { id: 'score', label: '악보', short: '악보', icon: 'score' },
   { id: 'notes', label: '가사노트', short: '가사', icon: 'note' },
   { id: 'inst', label: '악기·MIDI', short: '악기', icon: 'keys' },
+  { id: 'glp', label: '기타 로직 프로', short: '기타', icon: 'guitar' }, // 숫자 단축키 = 보이는 순서
   { id: 'jam', label: '합주', short: '합주', icon: 'metronome' },
   { id: 'files', label: '자료함', short: '자료', icon: 'folder' },
   { id: 'sched', label: '일정', short: '일정', icon: 'calendar' },
   { id: 'settings', label: '설정', short: '설정', icon: 'gear' },
   { id: 'keys', label: '단축키', short: '단축키', icon: 'bolt' },
-  { id: 'glp', label: '기타 로직 프로', short: '기타', icon: 'guitar', after: 'inst' }, // 숫자 단축키는 9 (기존 1~8은 그대로), 자리는 악기 바로 아래
 ];
 const MODE_TEXT = {
   teacher: { title: '선생님 모드로 입장', desc: 'Logic Pro 연결, 레슨생 필기·페이지·저장 권한을 내가 이끌어요.' },
@@ -402,6 +403,7 @@ async function join(roomId, name, hostKey, wantMode) {
 
   setupTablet();
   buildTabs();
+  initLayout();
   initClock();
   initRecorder();
   initPointer();
@@ -447,8 +449,7 @@ function buildTabs() {
   for (const t of TABS) {
     const btn = h('button', { class: 'tab', role: 'tab', 'data-tab': t.id, 'aria-label': t.label, onclick: () => showTab(t.id) },
       h('span', { html: icon(t.icon, 22) }), h('span', { class: 'tab-label' }, t.short || t.label), h('i', { class: 'dot' }));
-    const prev = t.after && $(`.tab[data-tab="${t.after}"]`, nav);
-    if (prev) prev.after(btn); else nav.append(btn);
+    nav.append(btn);
     body.append(h('div', { class: 'tab-pane', 'data-pane': t.id, role: 'tabpanel' }));
   }
   nav.append(h('span', { class: 'rail-spacer' }),
@@ -498,8 +499,8 @@ function applyMode(mode) {
   if (mode === 'jam') {
     renego(true);
     if (!S.instrumentMode) { setSetting('instrumentMode', true); openMic(); }
-    $('#dock').classList.remove('closed');
     showTab('jam');
+    $('#dock').classList.remove('closed'); app.paintDock?.();
     toast(S.headphones !== true ? '합주 모드는 헤드폰이 꼭 필요해요 — 스피커면 상대에게 소리가 되돌아가요. 헤드폰을 연결하세요.' : '합주 모드: 저지연 오디오·악기 원음·영상 최소화를 켰어요. 헤드폰과 유선 랜을 쓰세요.', { timeout: 7000, kind: S.headphones !== true ? 'warn' : '' });
   } else if (mode === 'meeting') {
     renego(false);
@@ -544,7 +545,24 @@ function initTopbar() {
     $('#waitingInvite').hidden = !canLead();
   };
   on('peers', render); on('role', render); render();
-  $('#modeBadge').onclick = e => modeMenu(e.currentTarget);
+  $('#modeBadge').onclick = e => modeMenu(e.currentTarget.offsetWidth ? e.currentTarget : $('.sess')); // 좁은 화면에선 표시가 숨어 있어 이름 아래에 엶
+  // 좁은 화면(아이패드 세로 등): 모드·주차 표시는 감추고, 이름을 누르면 나오게 → '수업 마치기'가 늘 보임
+  const sess = $('.sess'), narrow = matchMedia('(max-width: 1100px)');
+  const paintSessBtn = () => { for (const [k, v] of [['role', 'button'], ['tabindex', '0'], ['aria-label', '수업 정보와 모드']]) narrow.matches ? sess.setAttribute(k, v) : sess.removeAttribute(k); };
+  narrow.addEventListener?.('change', paintSessBtn); paintSessBtn();
+  const sessMenu = () => {
+    if (!narrow.matches) return;
+    const ci = app.course?.info() || {};
+    menu(sess, [
+      { title: $('#sessSub').textContent },
+      app.mode === 'lesson' && ci.week ? { label: `이번 수업: ${ci.week}주차 / 4`, hint: isTeacher() ? '바꾸기' : '', icon: 'calendar', disabled: !isTeacher(), onClick: () => app.course?.pick() } : null,
+      { label: `지금: ${MODE_LABEL[modeKey()]}`, hint: '모드 바꾸기', icon: 'users', onClick: () => setTimeout(() => modeMenu(sess), 0) },
+    ]);
+  };
+  sess.onclick = sessMenu;
+  sess.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sessMenu(); } };
+  // 왼쪽 위 로고: 수업 중에 잘못 눌러도 바로 나가지 않게 '수업을 마칠까요?'를 먼저 물음 (iPad Safari는 나가기 확인 창을 지원하지 않음)
+  $('.rail-logo').onclick = e => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); app.archive ? app.archive.endFlow() : app.leave(); };
   $('#connDot').onclick = () => { if (app.relay?.active()) showNetHelp({ udpBlocked: app.netCheck?.udpBlocked !== false, turn: app.cfg?.turn }); };
 
   // 세션 정보: 누구와 · 몇 주차 · 날짜 / 수업 진행 시간
@@ -578,10 +596,11 @@ function initTopbar() {
   }, 1000);
 
   const tools = $('#btnTeacherTools');
-  tools.replaceChildren(h('span', { html: icon('crown', 16) }), h('span', { class: 'hide-narrow' }, '선생님 도구'));
+  tools.replaceChildren(h('span', { html: icon('crown', 16) }), h('span', { class: 'tb-lbl' }, '도구'));
+  tools.title = '선생님 도구'; tools.setAttribute('aria-label', '선생님 도구');
   tools.onclick = () => teacherMenu(tools);
   const hand = $('#btnHand');
-  hand.replaceChildren(h('span', { html: icon('handUp', 16) }), h('span', { class: 'hide-narrow' }, '손들기'));
+  hand.replaceChildren(h('span', { html: icon('handUp', 16) }), h('span', { class: 'tb-lbl' }, '손들기'));
   hand.onclick = () => { app.net.eph({ t: 'hand' }); toast('선생님에게 질문 신호를 보냈어요'); };
   app.net.on('eph', msg => {
     if (msg.d?.t === 'hand' && isTeacher()) {
@@ -592,7 +611,8 @@ function initTopbar() {
 
   const inv = $('#btnInvite');
   inv.classList.add('teacher-only');
-  inv.replaceChildren(h('span', { html: icon('link', 16) }), h('span', { class: 'hide-narrow' }, '초대'));
+  inv.replaceChildren(h('span', { html: icon('link', 16) }), h('span', { class: 'tb-lbl' }, '초대'));
+  inv.title = '초대 링크 보내기';
   inv.onclick = openInvite;
   $('#waitingInvite').onclick = openInvite;
   app.leave = () => {
@@ -711,7 +731,7 @@ function joinAlerts() {
 function startTour(force = false) {
   if (!force && store.get('lr.tourDone', false)) return;
   const steps = [
-    ['#tabs', '이 줄에서 악보·가사·악기·합주·자료·일정을 오가요. 숫자 1~9로도 바로 가요.'],
+    ['#tabs', '이 줄에서 악보·가사·악기·기타·합주·자료·일정을 오가요. 숫자 1~9로도 바로 가요.'],
     ['#btnMetro', '메트로놈을 켜면 모두의 기기에서 같은 순간에 울려요.'],
     ['#btnShare', '사진·음원·악보를 바로 보내요. 화면에 끌어다 놓거나 붙여넣기(⌘V)도 돼요.'],
     ['.controls', '마이크·카메라·화면 공유·Logic 공유는 여기서 켜고 꺼요.'],
@@ -730,8 +750,9 @@ function startTour(force = false) {
       h('div', { class: 'tour-actions' },
         h('button', { class: 'btn sm', onclick: end }, '건너뛰기'),
         h('button', { class: 'btn sm primary', onclick: () => { i++; i < steps.length ? show() : end(); } }, i < steps.length - 1 ? '다음' : '시작하기')));
-    const tw = Math.min(300, innerWidth - 24), below = r.bottom + 14 + 140 < innerHeight;
+    const tw = Math.min(300, innerWidth - 24), tall = r.height > innerHeight * 0.6, below = r.bottom + 14 + 140 < innerHeight;
     tip.style.width = tw + 'px';
+    if (tall) { tip.style.left = Math.min(innerWidth - tw - 12, r.right + 18) + 'px'; tip.style.top = Math.max(12, r.top + 80) + 'px'; return; } // 세로로 긴 줄은 옆에 (설명하는 줄을 가리지 않게)
     tip.style.left = Math.max(12, Math.min(innerWidth - tw - 12, r.left + r.width / 2 - tw / 2)) + 'px';
     tip.style.top = (below ? r.bottom + 14 : Math.max(12, r.top - 14 - tip.offsetHeight)) + 'px';
   }
@@ -757,15 +778,16 @@ function initGutter() {
   const saved = store.get(SW, store.get('lr.stageW', null));
   if (saved) main.style.setProperty('--stage-w', saved);
   let drag = false;
-  g.addEventListener('pointerdown', e => { drag = true; $('#room').classList.remove('glp-wide'); g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointerdown', e => { drag = true; if (app.settings.tab === 'glp') $('#room').classList.remove('glp-wide'); g.setPointerCapture(e.pointerId); });
   g.addEventListener('pointermove', e => {
     if (!drag) return;
     const r = main.getBoundingClientRect();
     const pct = Math.max(20, Math.min(80, (e.clientX - r.left) / r.width * 100));
+    app.setScoreSplit?.(true); // 악보 탭에서 끌면 이 방에선 고른 크기를 따름 (두 번 누르면 기본)
     main.style.setProperty('--stage-w', pct + '%');
   });
   g.addEventListener('pointerup', () => { if (!drag) return; drag = false; store.set(SW, main.style.getPropertyValue('--stage-w')); });
-  g.addEventListener('dblclick', () => app.setStageW(null));
+  g.addEventListener('dblclick', () => { app.setStageW(null); app.setScoreSplit?.(false); });
   // 보기 메뉴에서: 영상 영역 크기 (null = 기본)
   app.setStageW = pct => {
     if (pct === 80) pct = null; // 가장 넓게 = 기본값

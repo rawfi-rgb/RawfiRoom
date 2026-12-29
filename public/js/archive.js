@@ -28,7 +28,7 @@ export function initArchive() {
   const paint = () => {
     const on_ = auto();
     btn.classList.toggle('archiving', !!on_);
-    btn.replaceChildren(h('span', { html: icon(on_ ? 'check' : 'download', 16) }), h('span', { class: 'hide-narrow' }, '수업 기록'));
+    btn.replaceChildren(h('span', { html: icon(on_ ? 'check' : 'download', 16) }), h('span', { class: 'tb-lbl' }, '기록'));
     btn.title = on_ ? `수업 기록 자동 저장 중 → ${dir.name}` : '수업 기록을 내 기기에 저장';
   };
 

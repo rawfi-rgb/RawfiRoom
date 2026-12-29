@@ -100,7 +100,7 @@ export function initInstruments(pane) {
   }
   app.paintDock = () => { collapse.innerHTML = icon($('#dock').classList.contains('closed') ? 'chevU' : 'chevD', 18); };
   function setDock(open) {
-    setSetting('dockOpen', open);
+    setSetting(app.dockKey?.() || 'dockOpen', open);
     $('#dock').classList.toggle('closed', !open);
     app.paintDock();
   }

@@ -106,7 +106,7 @@ export function initLessonLog() {
   });
   app.mark = mark;
   const btn = $('#btnMark');
-  if (btn) { btn.innerHTML = icon('flag', 16); btn.title = '이 순간 표시 (⇧B) — 메모가 수업 기록과 녹화 시간에 남아요'; btn.onclick = mark; }
+  if (btn) { btn.innerHTML = icon('flag', 16) + '<span class="tb-lbl">표시</span>'; btn.title = '이 순간 표시 (⇧B) — 메모가 수업 기록과 녹화 시간에 남아요'; btn.onclick = mark; }
 
   app.lessonLog = {
     entries: () => log,
