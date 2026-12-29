@@ -287,11 +287,11 @@ export function initStage() {
     btnView.innerHTML = icon(VIEWS.find(v => v.id === viewNow()).icon, 20);
     btnView.title = `보기: ${VIEWS.find(v => v.id === viewNow()).label} · 비율 (⇧L)`;
   }
-  // PiP 창 드래그 (포커스 모드)
+  // PiP 창 드래그 (포커스 모드, iPad는 자리가 정해져 있어 끌지 않음)
   const stage = $('#stage');
   let drag = null;
   stage.addEventListener('pointerdown', e => {
-    if (!$('#room').classList.contains('focus') || e.target.closest('button')) return;
+    if (app.tablet || !$('#room').classList.contains('focus') || e.target.closest('button')) return;
     const r = stage.getBoundingClientRect();
     drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
   });

@@ -1044,3 +1044,25 @@ body.tablet .room.focus .tab-pane[data-pane="glp"] { padding-bottom: 92px; }
   .tb-right .end-btn { flex: none; padding: 0 9px; }
   .end-long { display: none; }
 }
+
+/* iPad '탭 크게': 영상과 버튼을 악보 위에 띄우지 않고 제자리를 줌 (세로 = 아래 한 줄, 가로 = 왼쪽 좁은 줄) */
+body.tablet .room.focus .stage { position: relative; inset: auto !important; right: auto; bottom: auto; width: auto; height: auto; z-index: auto; cursor: default; box-shadow: none; padding: 8px; gap: 8px; min-width: 0; min-height: 0; }
+body.tablet .room.focus .controls { position: static; transform: none; left: auto; bottom: auto; padding: 0; gap: 8px; border: 0; background: none; box-shadow: none; backdrop-filter: none; flex: none; }
+body.tablet .room.focus .stage-main { min-width: 0; min-height: 0; }
+body.tablet .room.focus .tab-pane .pane-scroll, body.tablet .room.focus .score-view { padding-bottom: 12px; }
+body.tablet .room.focus .tab-pane[data-pane="glp"] { padding-bottom: 0; }
+@media (orientation: portrait), (max-width: 820px) {
+  body.tablet .room.focus > .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 104px; gap: 8px; }
+  body.tablet .room.focus .stage { order: 2; flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: center; }
+  body.tablet .room.focus .stage-main { flex: 0 1 190px; height: 100%; }
+  body.tablet .room.focus .player { bottom: calc(var(--dock-h) + 124px); }
+}
+@media (orientation: landscape) and (min-width: 821px) {
+  body.tablet .room.focus > .main { grid-template-columns: 156px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; }
+  body.tablet .room.focus .stage { flex-direction: column; justify-content: flex-start; }
+  body.tablet .room.focus .stage-main { flex: 0 1 190px; width: 100%; height: auto; }
+  body.tablet .room.focus .controls { display: grid; grid-template-columns: repeat(2, 56px); justify-content: center; }
+  body.tablet .room.focus .player { bottom: calc(var(--dock-h) + 16px); }
+}
+/* 큰 영상 칸(.tile.main)에 화면 틀(.main)의 여백·칸 나누기가 섞여 들어가 영상이 작아지던 것 */
+.room .stage .stage-main .tile.main { padding: 0; gap: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
