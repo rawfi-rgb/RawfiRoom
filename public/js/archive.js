@@ -1,5 +1,5 @@
 // 수업 기록을 내 기기에 저장 + 백업 + 레슨 비서 전달
-// - Chrome·Edge(맥 Dock 앱 포함): 저장 폴더를 한 번 연결하면 수업 중 자동 저장
+// - Chrome·Edge(맥 Dock 앱 포함): 방마다 저장 폴더를 한 번 연결하면 수업 중 자동 저장
 //     RawfiRoom/2026-12-02 방코드/ 수업 요약.md · 가사노트/ · 악보 필기/ · 자료/ · 녹화/ · 다음 레슨.ics
 // - Safari·iPad: ZIP 한 파일로 저장
 // - 수업을 마칠 때 "저장할까요?" 안내 → 저장 후 파일 크기까지 다시 읽어 확인(검증)
@@ -20,7 +20,10 @@ const label = () => app.course?.label() || `${today()} ${app.roomId}`;
 export function initArchive() {
   const S = app.settings;
   const btn = $('#btnArchive');
-  let dir = null, perm = 'none', busy = null, saved = new Set(), last = null;
+  // 저장 폴더는 방마다 따로 기억 (예전엔 기기 전체에 하나라 다른 학생 방에서도 같은 폴더에 저장됐음)
+  const dirKey = `archiveDir.${app.roomId}`;
+  let other = null; // 다른 방에서 쓰던 폴더 — 자동으로 쓰지 않고 제안만
+  let dir = null, perm = 'none', busy = null, saved = new Set(), last = null, askToast = null;
   const localRecs = []; // 이 기기에서 녹화한 파일 (ZIP·폴더 저장에 포함)
   const seen = new Map();
 
@@ -34,7 +37,11 @@ export function initArchive() {
 
   (async () => {
     saved = new Set((await kv.get(`archived.${app.roomId}.${today()}`)) || []);
-    dir = (await kv.get('archiveDir')) || null;
+    dir = (await kv.get(dirKey)) || null;
+    other = (await kv.get('archiveDir')) || null;
+    if (!dir && other && S.archiveAuto !== false) {
+      askToast = toast(`이 방의 수업 기록을 저장할 폴더를 정해 주세요. 다른 방에서는 '${other.name}' 폴더를 썼어요`, { timeout: 0, actions: [{ label: '폴더 고르기', fn: pickDir }, { label: `'${other.name}' 쓰기`, fn: useOther }] });
+    }
     if (dir) {
       perm = await dir.queryPermission?.({ mode: 'readwrite' }).catch(() => 'prompt') || 'prompt';
       if (perm !== 'granted' && S.archiveAuto !== false) toast(`수업 기록 자동 저장: '${dir.name}' 폴더 접근을 다시 허용해 주세요`, { timeout: 0, actions: [{ label: '허용', fn: grant }] });
@@ -49,16 +56,30 @@ export function initArchive() {
     if (perm === 'granted') { toast(`'${dir.name}' 폴더에 수업 기록을 자동으로 저장해요`); saveAll({ quiet: true }); }
     return perm === 'granted';
   }
+  // 이 방의 저장 폴더를 정함. 바꾸면 오늘 자료도 새 폴더에 빠짐없이 다시 저장
+  async function connect(d) {
+    await busy?.catch?.(() => {});
+    dir = d; perm = 'granted';
+    askToast?.remove(); askToast = null;
+    saved = new Set();
+    kv.set(`archived.${app.roomId}.${today()}`, []);
+    for (const rec of localRecs) rec.saved = false;
+    await kv.set(dirKey, dir);
+    if (!other) { other = dir; kv.set('archiveDir', dir); }
+    setSetting('archiveAuto', true);
+    paint();
+    toast(`이 방의 수업 기록은 이제 '${dir.name}' 폴더에 자동으로 저장돼요`);
+    saveAll({ quiet: true });
+    return true;
+  }
+  async function useOther() {
+    const ok = await other.requestPermission({ mode: 'readwrite' }).catch(() => 'denied');
+    if (ok !== 'granted') { toast(`'${other.name}' 폴더 접근이 허용되지 않았어요`, { kind: 'warn' }); return false; }
+    return connect(other);
+  }
   async function pickDir() {
     try {
-      dir = await window.showDirectoryPicker({ id: 'rawfiroom', mode: 'readwrite', startIn: 'documents' });
-      perm = 'granted';
-      await kv.set('archiveDir', dir);
-      setSetting('archiveAuto', true);
-      paint();
-      toast(`'${dir.name}' 폴더에 연결했어요. 이제 수업 기록이 자동으로 저장돼요`);
-      saveAll({ quiet: true });
-      return true;
+      return await connect(await window.showDirectoryPicker({ id: `rr-${app.roomId}`.slice(0, 32), mode: 'readwrite', startIn: 'documents' }));
     } catch (e) { if (e.name !== 'AbortError') toast('폴더를 연결할 수 없어요: ' + e.message, { kind: 'warn' }); return false; }
   }
 
@@ -615,8 +636,9 @@ export function initArchive() {
     menu(btn, [
       { title: '수업 기록 → 내 기기' },
       fsSupported() ? (dir
-        ? { label: linked ? `저장 폴더: ${dir.name}` : `'${dir.name}' 폴더 다시 허용`, icon: 'folder', hint: linked ? '바꾸기' : '', onClick: linked ? pickDir : grant }
-        : { label: '저장 폴더 연결 (자동 저장)', icon: 'folder', onClick: pickDir }) : null,
+        ? { label: linked ? `이 방 저장 폴더: ${dir.name}` : `'${dir.name}' 폴더 다시 허용`, icon: 'folder', hint: linked ? '바꾸기' : '', onClick: linked ? pickDir : grant }
+        : { label: '이 방 저장 폴더 연결 (자동 저장)', icon: 'folder', onClick: pickDir }) : null,
+      fsSupported() && !dir && other ? { label: `다른 방에서 쓰던 '${other.name}' 폴더 쓰기`, icon: 'folder', onClick: useOther } : null,
       fsSupported() && dir ? { label: '수업 중 자동 저장', icon: 'check', checked: S.archiveAuto !== false, onClick: () => { setSetting('archiveAuto', S.archiveAuto === false); if (S.archiveAuto !== false && !linked) grant(); paint(); } } : null,
       { label: auto() ? '지금 저장 (확인 포함)' : '지금 ZIP으로 내려받기', icon: 'download', onClick: saveNow },
       auto() ? { label: 'ZIP으로도 내려받기', icon: 'download', onClick: saveZip } : null,
@@ -629,7 +651,7 @@ export function initArchive() {
       { sep: true },
       { label: '수업 마치기 (저장 후 나가기)', icon: 'leave', onClick: endFlow },
       { el: h('p', { class: 'menu-note' }, fsSupported()
-        ? '폴더를 한 번 연결하면 가사노트·악보 필기·자료·녹화·다음 레슨이 날짜별 폴더에 자동으로 쌓이고, 저장 후 파일을 다시 읽어 확인해요. 가사노트는 선생님이 허용한 것만 저장돼요.'
+        ? '방마다 폴더를 한 번 연결하면 가사노트·악보 필기·자료·녹화·다음 레슨이 날짜별 폴더에 자동으로 쌓이고, 저장 후 파일을 다시 읽어 확인해요. 가사노트는 선생님이 허용한 것만 저장돼요.'
         : '이 브라우저는 폴더 자동 저장을 지원하지 않아서 ZIP 한 파일로 저장해요. 맥에서는 Chrome(또는 Dock의 RawfiRoom 앱)을 쓰면 자동 저장돼요.') },
     ], { align: 'right' });
   };
