@@ -6,7 +6,7 @@
 // - 백업: 이 기기에 시점별 기록을 계속 보관 → 잘못 저장되거나 지워져도 이전 시점에서 복원
 // - 레슨 비서(선생님 전용): 수업 요약을 Claude 레슨 비서로 전달 (레슨생에게는 보이지도 전송되지도 않음)
 // 가사노트는 선생님이 저장을 허용한 노트만 레슨생 기기에 저장돼요.
-import { app, $, h, icon, on, toast, menu, download, setSetting, isTeacher, canLead, fmtBytes, copyText, promptDialog, store } from './util.js';
+import { app, $, h, icon, claudeLink as okLink, on, toast, menu, download, setSetting, isTeacher, canLead, fmtBytes, copyText, promptDialog, store } from './util.js';
 import { kv, Y } from './net.js';
 import { today } from './lessonlog.js';
 
@@ -23,7 +23,7 @@ export function initArchive() {
   // 저장 폴더는 방마다 따로 기억 (예전엔 기기 전체에 하나라 다른 학생 방에서도 같은 폴더에 저장됐음)
   const dirKey = `archiveDir.${app.roomId}`;
   let other = null; // 다른 방에서 쓰던 폴더 — 자동으로 쓰지 않고 제안만
-  let dir = null, perm = 'none', busy = null, saved = new Set(), last = null, askToast = null;
+  let dir = null, perm = 'none', busy = null, saved = new Set(), last = null;
   const localRecs = []; // 이 기기에서 녹화한 파일 (ZIP·폴더 저장에 포함)
   const seen = new Map();
 
@@ -39,9 +39,8 @@ export function initArchive() {
     saved = new Set((await kv.get(`archived.${app.roomId}.${today()}`)) || []);
     dir = (await kv.get(dirKey)) || null;
     other = (await kv.get('archiveDir')) || null;
-    if (!dir && other && S.archiveAuto !== false) {
-      askToast = toast(`이 방의 수업 기록을 저장할 폴더를 정해 주세요. 다른 방에서는 '${other.name}' 폴더를 썼어요`, { timeout: 0, actions: [{ label: '폴더 고르기', fn: pickDir }, { label: `'${other.name}' 쓰기`, fn: useOther }] });
-    }
+    // 폴더를 묻거나 만들지 않음 — 폴더는 [기록] 메뉴에서 원할 때만. 방별 폴더로 바뀌기 전(2026-12-30)부터 자동 저장하던 방만 쓰던 폴더를 그대로 이어서 씀
+    if (!dir && other && (await kv.keys()).some(k => k.startsWith(`archived.${app.roomId}.`) && k.slice(-10) < '2026-12-30')) { dir = other; kv.set(dirKey, dir); }
     if (dir) {
       perm = await dir.queryPermission?.({ mode: 'readwrite' }).catch(() => 'prompt') || 'prompt';
       if (perm !== 'granted' && S.archiveAuto !== false) toast(`수업 기록 자동 저장: '${dir.name}' 폴더 접근을 다시 허용해 주세요`, { timeout: 0, actions: [{ label: '허용', fn: grant }] });
@@ -60,7 +59,6 @@ export function initArchive() {
   async function connect(d) {
     await busy?.catch?.(() => {});
     dir = d; perm = 'granted';
-    askToast?.remove(); askToast = null;
     saved = new Set();
     kv.set(`archived.${app.roomId}.${today()}`, []);
     for (const rec of localRecs) rec.saved = false;
@@ -313,7 +311,9 @@ export function initArchive() {
   // ── 학생별 레슨 비서 대화방: 이 기기의 설정(localStorage)에만 저장. 공유 문서(Yjs)·서버로 보내지 않음 ──
   // 키는 '방코드|학생 이름' — 방이 다르면 이름이 같아도 다른 학생으로 봐요 (동명이인이 엉뚱한 대화방으로 가지 않게)
   const links = () => ({ ...(S.assistantLinks || {}) });
-  const okLink = v => { try { const u = new URL(String(v).trim()); return u.protocol === 'https:' && u.hostname === 'claude.ai' ? u.href : null; } catch { return null; } };
+  // 이름 '*' = 방에 연결한 대화방 (입장 화면에서 한 번 넣음). 오늘 온 학생이 한 명 이하일 때 씀 — 여러 명이면 직접 고름
+  const ROOM = '*';
+  const nameOf = n => n === ROOM ? '이 방' : n;
   const lkey = (name, room = app.roomId) => `${room}|${name}`;
   const splitKey = k => { const i = k.indexOf('|'); return i < 0 ? { room: '', name: k } : { room: k.slice(0, i), name: k.slice(i + 1) }; };
   const linkFor = name => links()[lkey(name)] || null;
@@ -340,17 +340,18 @@ export function initArchive() {
   // 어느 학생 대화방으로 보낼지: 학생 1명이면 자동, 0명·여러 명이면 직접 고르기. 링크가 없으면 한 번 물어보고 저장.
   function targetPicker() {
     const cands = studentNames();
-    let pick = cands.length === 1 ? cands[0] : '';
+    const roomUrl = linkFor(ROOM);
+    let pick = cands.length === 1 ? (!linkFor(cands[0]) && roomUrl ? ROOM : cands[0]) : !cands.length && roomUrl ? ROOM : '';
     const input = h('input', { class: 'input', type: 'url', placeholder: 'https://claude.ai/… (이 학생 레슨 비서 대화방 주소)' });
     const msg = h('div', { class: 'small warn-text' });
     const box = h('div', { class: 'asst-target' });
     let sel = null;
-    if (cands.length !== 1) {
+    if (cands.length !== 1 && !(pick === ROOM)) {
       const mine = Object.keys(links()).map(splitKey).filter(x => x.room === app.roomId).map(x => x.name).sort((a, b) => a.localeCompare(b, 'ko'));
       const names = [...new Set([...cands, ...mine])];
       sel = h('select', { class: 'input', onchange: () => { pick = sel.value; paint(); } },
         h('option', { value: '' }, `고르지 않음 — 지금처럼 ${fallbackName()}로`),
-        ...names.map(n => h('option', { value: n }, `${n} 학생 대화방${linkFor(n) ? '' : ' (링크 없음)'}`)));
+        ...names.map(n => h('option', { value: n }, `${nameOf(n)} 학생 대화방${linkFor(n) ? '' : ' (링크 없음)'}`)));
     }
     function paint() {
       const url = pick && linkFor(pick);
@@ -358,7 +359,7 @@ export function initArchive() {
       if (sel) kids.push(h('label', { class: 'field' }, h('span', { class: 'field-label' },
         cands.length ? `학생이 여러 명이에요 (${cands.join(', ')}). 어느 대화방으로 보낼까요?` : '학생 이름을 알 수 없어요. 어느 학생 대화방으로 보낼까요?'), sel));
       if (!pick) kids.push(h('p', { class: 'muted small' }, `보낼 곳: ${fallbackName()}`));
-      else if (url) kids.push(h('p', { class: 'small' }, '보낼 곳: ', h('b', {}, `${pick} 학생 레슨 비서 대화방`), h('span', { class: 'muted' }, ' — 요약을 복사해 두고 열어요. ⌘V만 누르세요')));
+      else if (url) kids.push(h('p', { class: 'small' }, '보낼 곳: ', h('b', {}, `${pick === ROOM && cands[0] ? cands[0] : nameOf(pick)} 학생 레슨 비서 대화방`), h('span', { class: 'muted' }, ' — 요약을 복사해 두고 열어요. ⌘V만 누르세요')));
       else {
         kids.push(h('p', { class: 'small' }, h('b', {}, pick), ` 학생의 레슨 비서 대화방 링크가 이 방에는 아직 없어요. 붙여 넣으면 이 기기에 저장해서 다음부터 바로 열어요. 비워 두면 지금처럼 ${fallbackName()}로 보내요.`), input);
         const other = sameNameElsewhere(pick);
@@ -382,26 +383,30 @@ export function initArchive() {
           setLink(pick, u);
         }
         const url = linkFor(pick);
-        return { name: url ? pick : '', url };
+        return { name: url ? (pick === ROOM && cands[0] ? cands[0] : nameOf(pick)) : '', url };
       },
     };
+  }
+  // [기록] 메뉴에서 이 방 학생의 대화방을 바로 열기 (연결 전이면 연결 창)
+  function openRoomChat() {
+    const n = studentNames(), url = (n.length === 1 && linkFor(n[0])) || (n.length < 2 && linkFor(ROOM));
+    if (url) window.open(url, '_blank', 'noopener'); else setTimeout(() => linksDialog(), 0);
   }
   // 저장한 학생 대화방 보기·바꾸기·지우기
   function linksDialog(back) {
     const dlg = $('#dlg');
     const list = h('div', { class: 'asst-links' });
-    const nameIn = h('input', { class: 'input', placeholder: '학생 이름', title: '요약의 "학생:" 줄에 나오는 이름과 같게', value: studentNames().find(n => !linkFor(n)) || '' });
+    const nameIn = h('input', { class: 'input', placeholder: '학생 이름 (비우면 이 방 전체)', title: '요약의 "학생:" 줄에 나오는 이름과 같게', value: studentNames().find(n => !linkFor(n)) || '' });
     let editing = '';
     const urlIn = h('input', { class: 'input', type: 'url', placeholder: 'https://claude.ai/…' });
     const msg = h('p', { class: 'small' });
     const saveBtn = h('button', { class: 'btn primary', onclick: () => {
-      const name = nameIn.value.trim(), url = okLink(urlIn.value);
-      if (!name) { msg.textContent = '⚠ 학생 이름을 넣어 주세요'; return; }
+      const name = nameIn.value.trim() || ROOM, url = okLink(urlIn.value);
       if (!url) { msg.textContent = '⚠ https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요'; return; }
       // 바꾸기: 원래 방은 그대로, 이름을 바꿨으면 예전 항목은 지움. 추가: 지금 이 방의 학생으로 저장
       const room = editing ? splitKey(editing).room || app.roomId : app.roomId;
       if (editing && editing !== lkey(name, room)) setKey(editing, '');
-      setKey(lkey(name, room), url); msg.textContent = `✓ ${name} 학생 대화방을 저장했어요 (${room} 방)`;
+      setKey(lkey(name, room), url); msg.textContent = `✓ ${nameOf(name)} 학생 대화방을 저장했어요 (${room} 방)`;
       nameIn.value = urlIn.value = ''; editing = ''; saveBtn.textContent = '추가'; paint();
     } }, '추가');
     function paint() {
@@ -411,13 +416,13 @@ export function initArchive() {
       list.replaceChildren(...(keys.length ? keys.map(k => {
         const { room, name: n } = splitKey(k);
         const del = h('button', { class: 'btn sm', onclick: () => {
-          if (del.dataset.sure) { setKey(k, ''); msg.textContent = `${n} 학생 대화방 링크를 지웠어요`; paint(); return; }
+          if (del.dataset.sure) { setKey(k, ''); msg.textContent = `${nameOf(n)} 학생 대화방 링크를 지웠어요`; paint(); return; }
           del.dataset.sure = '1'; del.textContent = '정말 지우기'; del.classList.add('danger');
         } }, '지우기');
         return h('div', { class: 'asst-link-row' },
-          h('span', {}, h('b', {}, n), h('span', { class: 'muted small block' }, room ? (room === app.roomId ? `${room} (이 방)` : room) : '방 미지정 (예전에 저장)')),
+          h('span', {}, h('b', {}, n === ROOM ? '방 전체' : n), h('span', { class: 'muted small block' }, room ? (room === app.roomId ? `${room} (이 방)` : room) : '방 미지정 (예전에 저장)')),
           h('a', { href: L[k], target: '_blank', rel: 'noopener', class: 'muted small' }, L[k].replace(/^https:\/\//, '')),
-          h('button', { class: 'btn sm', onclick: () => { editing = k; nameIn.value = n; urlIn.value = L[k]; saveBtn.textContent = '저장'; urlIn.focus(); urlIn.select(); } }, '바꾸기'),
+          h('button', { class: 'btn sm', onclick: () => { editing = k; nameIn.value = n === ROOM ? '' : n; urlIn.value = L[k]; saveBtn.textContent = '저장'; urlIn.focus(); urlIn.select(); } }, '바꾸기'),
           del);
       }) : [h('p', { class: 'muted small' }, '아직 저장한 학생 대화방이 없어요')]));
     }
@@ -535,12 +540,15 @@ export function initArchive() {
     const memo = isTeacher() ? h('textarea', { class: 'input', rows: 2, placeholder: '오늘 수업 메모 (레슨 비서용 · 나만 보여요)' }) : null;
     const tell = teacherLesson && students.length ? h('input', { type: 'checkbox', checked: true }) : null;
     const picker = isTeacher() && !S.assistantHook ? targetPicker() : null;
-    const toAsst = isTeacher() ? h('input', { type: 'checkbox', checked: S.assistantOn !== false, onchange: () => { if (picker) picker.el.hidden = !toAsst.checked; } }) : null;
+    const toAsst = isTeacher() ? h('input', { type: 'checkbox', checked: S.assistantOn !== false, onchange: () => { if (picker) picker.el.hidden = !toAsst.checked; saveLbl(); } }) : null;
     if (picker) picker.el.hidden = !toAsst.checked;
+    const saveTxt = h('span', {});
+    const saveLbl = () => { saveTxt.textContent = toAsst?.checked && !S.assistantHook ? '레슨비서로 보내고 저장하기' : '저장하고 나가기'; };
+    saveLbl();
     const status = h('div', { class: 'end-status' });
     const nNotes = noteEntries().length, nFiles = app.doc.getArray('files').length;
     const where = auto() ? `'${dir.name}/RawfiRoom' 폴더` : fsSupported() && dir ? `'${dir.name}' 폴더 (허용 필요)` : 'ZIP 파일 (다운로드)';
-    const saveBtn = h('button', { class: 'btn primary', onclick: () => run(true) }, h('span', { html: icon('download', 14) }), '저장하고 나가기');
+    const saveBtn = h('button', { class: 'btn primary', onclick: () => run(true) }, h('span', { html: icon('download', 14) }), saveTxt);
     const skipBtn = h('button', { class: 'btn', onclick: () => run(false) }, '저장 없이 나가기');
     const cancelBtn = h('button', { class: 'btn', onclick: () => dlg.close() }, '취소');
     dlg.replaceChildren(h('div', { class: 'dlg-body' },
@@ -551,7 +559,7 @@ export function initArchive() {
         h('li', {}, `가사노트 ${nNotes}개${!canLead() && app.doc.getMap('notes').size > nNotes ? ` (선생님이 허용하지 않은 ${app.doc.getMap('notes').size - nNotes}개 제외)` : ''}`),
         h('li', {}, `자료·녹화 ${nFiles + localRecs.length}개${app.recorder?.recording() ? ' + 지금 녹화 중인 파일' : ''}`),
         h('li', {}, '악보 필기, 다음 레슨 일정, 수업 타임라인, 소리 설정')),
-      !auto() && fsSupported() ? h('button', { class: 'btn sm', onclick: async () => { if (dir ? await grant() : await pickDir()) dlg.close(), endFlow(); } }, dir ? '폴더 접근 허용 (자동 저장)' : '저장 폴더 연결 (다음부터 자동)') : null,
+      dir && !auto() && fsSupported() ? h('button', { class: 'btn sm', onclick: async () => { if (await grant()) dlg.close(), endFlow(); } }, '폴더 접근 허용 (자동 저장)') : null,
       memo, tell ? h('label', { class: 'row tight small' }, tell, '레슨생에게도 "기록 저장" 안내 보내기') : null,
       toAsst ? h('label', { class: 'row tight small' }, toAsst, S.assistantHook ? '레슨 비서 기록 문서에 자동으로 남기기 — 나만' : '레슨 비서(Claude)에 수업 요약 보내기 — 나만') : null,
       picker ? picker.el : null,
@@ -645,6 +653,7 @@ export function initArchive() {
       { label: '백업 기록에서 복원', icon: 'undo', onClick: openBackups },
       isTeacher() && app.mode === 'lesson' ? { label: `이번 수업: ${app.course?.info().week ? app.course.info().week + '주차' : '주차 미정'}`, hint: '바꾸기', icon: 'calendar', onClick: () => setTimeout(() => app.course.pick(), 0) } : null,
       isTeacher() ? { sep: true } : null,
+      isTeacher() ? { label: '레슨비서 대화방 열기', hint: '나만', icon: 'link', onClick: openRoomChat } : null,
       isTeacher() ? { label: '레슨 비서에 보내기', hint: '나만', icon: 'share', onClick: assistantDialog } : null,
       isTeacher() ? { label: '학생별 레슨 비서 대화방', hint: '나만', icon: 'users', onClick: () => setTimeout(() => linksDialog(), 0) } : null,
       isTeacher() && app.mode === 'lesson' ? { label: '레슨생 기기에 수업 기록 저장시키기', icon: 'users', disabled: !app.peers.size, onClick: () => { app.net.eph({ t: 'archive-now' }); toast('레슨생 기기에 저장을 요청했어요'); } } : null,

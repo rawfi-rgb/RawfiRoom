@@ -1,5 +1,5 @@
 // RawfiRoom 진입점: 랜딩(모드 선택) → 입장 전 확인 → 룸
-import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, roomLink, menu, isTeacher, canLead, MODE_LABEL, modeKey, promptDialog } from './util.js';
+import { app, $, $$, h, icon, toast, store, on, emit, setSetting, copyText, roomLink, menu, isTeacher, canLead, MODE_LABEL, modeKey, promptDialog, claudeLink } from './util.js';
 import { initRecorder } from './recorder.js';
 import { Net } from './net.js';
 import { RTC } from './rtc.js';
@@ -155,6 +155,7 @@ async function prejoin(roomId) {
   const escBack = e => { if (e.key === 'Escape' && !$('#prejoin').hidden && !$('#dlg').open) back(); };
   addEventListener('keydown', escBack);
   const myEntry = store.get('lr.myRooms', []).find(x => x.room === roomId);
+  let asstWas = '';
   if (hostKey) {
     $('#pjCopy').hidden = false;
     $('#pjCopy').textContent = navigator.share && matchMedia('(pointer: coarse)').matches ? '초대 링크 보내기' : '초대 링크 복사';
@@ -165,10 +166,23 @@ async function prejoin(roomId) {
     };
     $('#pjLabelWrap').hidden = false;
     $('#pjLabel').value = myEntry?.label || '';
+    // 레슨비서 대화방: 이 방에 한 번 연결 (이 기기 설정에만 저장 · 레슨생·서버로 보내지 않음)
+    const L = app.settings.assistantLinks || {}, own = Object.keys(L).filter(k => k.startsWith(roomId + '|'));
+    asstWas = L[roomId + '|*'] || (own.length === 1 ? L[own[0]] : '');
+    $('#pjAsst').value = asstWas;
+    if (!asstWas) {
+      const rooms = store.get('lr.myRooms', []), seen = new Map();
+      for (const [k, url] of Object.entries(L)) {
+        const i = k.indexOf('|'), n = k.slice(i + 1), label = n === '*' ? rooms.find(x => x.room === k.slice(0, i))?.label : n;
+        if (label && !seen.has(label)) seen.set(label, url);
+      }
+      $('#pjAsstPick').replaceChildren(...(seen.size ? [h('span', { class: 'muted small' }, '저장해 둔 대화방:'), ...[...seen].slice(0, 8).map(([n, url]) => h('button', { class: 'btn sm', type: 'button', onclick: () => { $('#pjAsst').value = url; } }, n))] : []));
+    }
   }
   const seg = $('#pjModeSel');
   seg.querySelector('[data-mode="teacher"]').hidden = !hostKey;
   const paintMode = () => {
+    $('#pjAsstWrap').hidden = !(hostKey && mode === 'teacher');
     $('#pjRole').textContent = MODE_TEXT[mode].title;
     $('#pjRoleDesc').textContent = MODE_TEXT[mode].desc + (info.online && info.mode !== 'lesson' && mode !== info.mode && !hostKey ? ` (지금 이 방은 ${MODE_LABEL[info.mode]}로 진행 중이에요)` : '');
     document.body.dataset.role = mode === 'student' ? 'student' : 'teacher';
@@ -270,6 +284,16 @@ async function prejoin(roomId) {
     if (joining) return;
     const name = nameIn.value.trim();
     if (!name) { nameIn.focus(); return toast('이름을 입력하세요'); }
+    if (hostKey && mode === 'teacher') {
+      const raw = $('#pjAsst').value.trim(), url = raw && claudeLink(raw);
+      if (raw && !url) { $('#pjAsst').focus(); return toast('레슨비서 링크는 https://claude.ai/ 로 시작하는 주소만 넣을 수 있어요', { kind: 'warn' }); }
+      if ((url || '') !== asstWas) {
+        const L = { ...(app.settings.assistantLinks || {}) };
+        for (const k of Object.keys(L)) if (k.startsWith(roomId + '|') && L[k] === asstWas) delete L[k]; // 이 방에 있던 예전 링크가 남아 먼저 쓰이지 않게
+        if (url) L[roomId + '|*'] = url;
+        setSetting('assistantLinks', L);
+      }
+    }
     joining = true;
     const sub = $('#pjEnter');
     if (sub) { sub.disabled = true; sub.dataset.label = sub.textContent; sub.textContent = '들어가는 중…'; }

@@ -96,6 +96,9 @@
           <input id="pjName" class="input lg" maxlength="30" placeholder="이름을 입력하세요" autocomplete="name"></label>
         <label class="field" id="pjLabelWrap" hidden><span class="field-label">이 방 이름 <span class="muted">(나만 보여요 · 처음 화면 목록에 표시)</span></span>
           <input id="pjLabel" class="input" maxlength="30" placeholder="예: 김민수 기타 레슨"></label>
+        <div class="field" id="pjAsstWrap" hidden><label class="field-label" for="pjAsst">레슨비서 대화방 링크 <span class="muted">(나만 보여요 · 한 번만 넣으면 돼요)</span></label>
+          <input id="pjAsst" class="input" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://claude.ai/… (이 학생의 대화방 주소)">
+          <div id="pjAsstPick" class="row wrap tight"></div></div>
         <label class="switch-row pj-phones"><span><span>헤드폰을 쓰고 있어요</span><span class="muted small block">켜면 악기 원음 그대로 · 스피커(모니터 스피커 포함)로 들으면 꺼 두세요 — 상대 목소리가 되돌아가는 에코를 막아요</span></span><input type="checkbox" class="switch" id="pjPhones"></label>
         <button class="btn primary lg" id="pjEnter">입장하기</button>
         <p id="pjMsg" class="muted small"></p>

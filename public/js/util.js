@@ -34,6 +34,8 @@ export function setSetting(k, v) {
   store.set('lr.settings', app.settings);
   emit('setting', { k, v });
 }
+// 레슨 비서 대화방 링크: claude.ai 주소만 허용
+export const claudeLink = v => { try { const u = new URL(String(v).trim()); return u.protocol === 'https:' && u.hostname === 'claude.ai' ? u.href : null; } catch { return null; } };
 export const isTeacher = () => app.me?.role === 'teacher';
 export const isStudent = () => app.me?.role !== 'teacher';
 // 방 모드: lesson(선생님·레슨생) | jam(합주) | meeting(미팅). 합주·미팅은 모두 같은 권한.
