@@ -3,6 +3,7 @@ import { app, h, icon, uid, toast, menu, closeMenu, on, emit, confirmDialog, pro
 
 // 선생님이 정하는 권한 (Y 'perm'): studentInk(레슨생 필기 허용), lockPages(레슨생 페이지 고정)
 import { uploadFile, addFileRecord } from './files.js';
+import { loadChordNet, readChord, cleanChord, prettyChord } from './chordread.js'; // 손글씨 코드 읽기 (이 기기 안에서만)
 
 let pdfjsReady;
 function loadPdfJs() {
@@ -77,6 +78,28 @@ export const SYMS = [
   { id: 'r4', label: '4분쉼표' }, { id: 'r8', label: '8분쉼표' }, { id: 'dot', label: '점' },
   { id: 'sharp', label: '샵 ♯' }, { id: 'flat', label: '플랫 ♭' }, { id: 'nat', label: '제자리 ♮' }, { id: 'bar', label: '마디선' },
 ];
+// 마디선이 지나갈 단: y에서 가장 가까운 단(큰 보표·오선+TAB은 두 줄을 한 번에) → { y, hh, g }
+function systems(paper, A) {
+  const m = new Map();
+  for (const sv of paperLayout(paper, A).staves) {
+    const b = sv.y + (sv.n - 1) * sv.g, e = m.get(sv.sys);
+    if (e) { e.y = Math.min(e.y, sv.y); e.b = Math.max(e.b, b); } else m.set(sv.sys, { y: sv.y, b, g: sv.g });
+  }
+  return [...m.values()].map(e => ({ y: e.y, g: e.g, hh: e.b - e.y }));
+}
+// ── 코드 글자 하나 그리기 (k: {txt, p:[왼쪽 x, 글자 밑줄 y], sz}) ──
+const CHORD_FONT = '"Helvetica Neue", Arial, "Apple SD Gothic Neo", system-ui, sans-serif';
+let mctx = null; const chordWs = new Map();
+function chordW(k) { // 페이지 폭 = 1 기준 글자 폭
+  let w = chordWs.get(k.txt);
+  if (w == null) { mctx ||= document.createElement('canvas').getContext('2d'); mctx.font = `600 100px ${CHORD_FONT}`; w = mctx.measureText(prettyChord(k.txt)).width / 100; chordWs.set(k.txt, w); }
+  return w * k.sz;
+}
+const chordBox = k => ({ x0: k.p[0], x1: k.p[0] + chordW(k), y0: k.p[1] - k.sz * 0.76, y1: k.p[1] + k.sz * 0.1 });
+function drawChord(ctx, k, W) {
+  ctx.save(); ctx.fillStyle = k.c || '#111'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.font = `600 ${k.sz * W}px ${CHORD_FONT}`; ctx.fillText(prettyChord(k.txt), k.p[0] * W, k.p[1] * W); ctx.restore();
+}
 // 음표 도장 하나 그리기 (k: {sym, p:[x,y], g, sd(1=기둥 위), lg:[덧줄 y…], hh(마디선 길이)})
 export function drawSym(ctx, k, W) {
   const g = k.g * W, x = k.p[0] * W, y = k.p[1] * W;
@@ -152,9 +175,9 @@ export function initScore(pane) {
   const prevB = h('button', { class: 'icon-btn sm', title: '이전 페이지', html: icon('chevL', 18), onclick: () => setPage(st.page - 1) });
   const nextB = h('button', { class: 'icon-btn sm', title: '다음 페이지', html: icon('chevR', 18), onclick: () => setPage(st.page + 1) });
   const followB = h('button', { class: 'chip active', title: '페이지 넘김을 서로 맞춤', onclick: () => { st.follow = !st.follow; followB.classList.toggle('active', st.follow); if (st.follow) syncFromShared(); } }, '함께 넘기기');
-  const toolBtns = [['hand', '이동'], ['pen', '펜 (끝에서 잠깐 멈추면 직선)'], ['note', '음표 도장 (오선에 자동으로 맞춤 · 다시 누르면 종류 선택)'], ['marker', '형광펜'], ['eraser', '지우개']].map(([t, label]) =>
+  const toolBtns = [['hand', '이동'], ['pen', '펜 (끝에서 잠깐 멈추면 직선)'], ['chord', '코드 펜 (쓴 코드가 글자로 바뀜)'], ['note', '음표 도장 (오선에 자동으로 맞춤 · 다시 누르면 종류 선택)'], ['bar', '마디선 (누른 단에 세로줄 · 다시 누르면 한 번에 나누기)'], ['marker', '형광펜'], ['eraser', '지우개']].map(([t, label]) =>
     h('button', { class: 'tool-btn', 'data-tool': t, title: label, 'aria-label': label, html: icon(t === 'note' ? 'quaver' : t, 20),
-      onclick: e => { if (t === 'note' && st.tool === 'note') openSyms(e.currentTarget); else { setTool(t); if (t === 'note' && !st.symHinted) { st.symHinted = true; openSyms(e.currentTarget); } } } }));
+      onclick: e => { if (t === 'note' && st.tool === 'note') openSyms(e.currentTarget); else if (t === 'bar' && st.tool === 'bar') openBars(e.currentTarget); else { setTool(t); if (t === 'note' && !st.symHinted) { st.symHinted = true; openSyms(e.currentTarget); } } } }));
   const colorBtn = h('button', { class: 'tool-btn', title: '색·굵기', onclick: e => openColors(e.currentTarget) }, h('span', { class: 'swatch' }));
   const undoB = h('button', { class: 'tool-btn', title: '되돌리기 (⌘Z)', html: icon('undo', 20), onclick: undo });
   const redoB = h('button', { class: 'tool-btn redo', title: '다시 하기 (⇧⌘Z)', html: icon('undo', 20), onclick: redo });
@@ -178,14 +201,21 @@ export function initScore(pane) {
       h('button', { class: 'btn', onclick: e => paperMenu(e.currentTarget) }, h('span', { html: icon('plus', 16) }), '빈 오선지')));
   pane.append(bar, view, empty, fileIn);
 
+  const inkTool = () => st.tool === 'note' || st.tool === 'chord' || st.tool === 'bar'; // 검은 악보 색을 쓰는 도구
   function setTool(t) {
+    if (st.tool === 'chord' && t !== 'chord') { flushChord(); hidePop(); }
     st.tool = t;
     for (const b of toolBtns) b.classList.toggle('active', b.dataset.tool === t);
     ink.classList.toggle('hand', t === 'hand');
-    if (t !== 'note') st.ghost = null;
+    st.ghost = null;
     paintSwatch(); if (st.inkReady) reqInk();
+    if (t === 'chord') {
+      loadChordNet().catch(() => toast('코드 읽기를 불러오지 못했어요. 쓴 글씨는 그대로 남아요', { kind: 'warn' }));
+      if (!st.chordHinted) { st.chordHinted = true; toast('코드를 쓰고 잠깐 멈추면 글자로 바뀌어요 · 틀리면 글자를 톡 눌러 고쳐요', { timeout: 5000 }); }
+    }
+    if (t === 'bar' && !st.barHinted) { st.barHinted = true; toast('누른 단에 마디선이 생겨요 · 마디선 단추를 한 번 더 누르면 2·3·4마디로 한 번에 나눠요', { timeout: 5000 }); }
   }
-  function paintSwatch() { colorBtn.firstChild.style.background = st.tool === 'note' ? st.noteColor : st.color; colorBtn.firstChild.style.transform = `scale(${0.6 + st.width / 10})`; }
+  function paintSwatch() { colorBtn.firstChild.style.background = inkTool() ? st.noteColor : st.color; colorBtn.firstChild.style.transform = `scale(${0.6 + st.width / 10})`; }
   paintSwatch(); setTool('pen');
 
   const cur = () => scores.get(ys.get('current'));
@@ -244,6 +274,154 @@ export function initScore(pane) {
     menu(anchor, [{ title: '음표 도장 — 누른 곳의 줄·칸에 맞춰 찍혀요' }, { el: grid }, { title: 'PDF·사진 악보에서 크기' }, { el: sizes },
       { el: h('p', { class: 'menu-note' }, '끌면서 위치를 고르고 떼면 찍혀요. 오선 밖은 덧줄이 자동으로 그려져요. 지우개·⌘Z로 지울 수 있어요.') }], { align: 'right' });
   }
+  // ── 마디선 ──
+  const canEdit = k => canLead() || k.by === app.me.id;
+  const pageItems = () => { const sid = ys.get('current'); return strokes.toArray().filter(k => k.sid === sid && k.pg === st.page); };
+  // 마디선 하나: 오선지면 가장 가까운 단 전체 높이, 다른 단의 마디선과 거의 같은 자리면 딱 맞춤. PDF·사진은 누른 자리(끌면 그 길이)
+  function makeBar([x, y], from) {
+    const s = cur(), base = { sym: 'bar', c: st.noteColor, w: 0, a: 1 };
+    const near = pageItems().filter(k => k.sym === 'bar' && Math.abs(k.p[0] - x) < 0.008).sort((a, b) => Math.abs(a.p[0] - x) - Math.abs(b.p[0] - x))[0];
+    if (s?.kind === 'staff') {
+      const e = systems(s.paper, st.H / st.W || PAPER_A).sort((a, b) => Math.abs(y - a.y - a.hh / 2) - Math.abs(y - b.y - b.hh / 2))[0];
+      return { ...base, p: [near ? near.p[0] : Math.min(0.93, Math.max(0.07, x)), e.y], g: e.g, hh: e.hh };
+    }
+    const g = 0.0095 * st.symSize;
+    if (from && Math.abs(y - from[1]) > 0.012) { st.barH = Math.abs(y - from[1]); return { ...base, p: [from[0], Math.min(y, from[1])], g, hh: st.barH }; }
+    return { ...base, p: [from ? from[0] : near ? near.p[0] : x, from ? from[1] : y], g, hh: st.barH || 4 * g };
+  }
+  function openBars(anchor) {
+    const s = cur(), staff = s?.kind === 'staff', bars = pageItems().filter(k => k.sym === 'bar' && canEdit(k));
+    const chips = h('div', { class: 'ratio-chips' }, ...[2, 3, 4].map(n => h('button', { class: 'chip', onclick: () => { closeMenu(); divideBars(n); } }, `${n}마디`)));
+    menu(anchor, [
+      ...(staff ? [{ title: '이 페이지 모든 단을 한 번에 나누기' }, { el: chips }] : []),
+      { el: h('p', { class: 'menu-note' }, staff ? '한 줄씩 넣으려면 원하는 자리를 누르세요. 직접 넣은 마디선이 있는 단은 그대로 둬요.' : '누른 자리에 마디선이 생겨요. 위에서 아래로 끌면 그 길이로 그어지고, 다음부터는 같은 길이로 찍혀요.') },
+      bars.length ? { label: '이 페이지 마디선 모두 지우기', icon: 'trash', danger: true, onClick: () => dropItems(k => bars.some(b => b.id === k.id)) } : null,
+    ], { align: 'right' });
+  }
+  function dropItems(test) {
+    doc.transact(() => { const arr = strokes.toArray(); for (let i = arr.length - 1; i >= 0; i--) if (test(arr[i])) strokes.delete(i, 1); }, INK);
+  }
+  function divideBars(n) {
+    const s = cur(); if (s?.kind !== 'staff') return;
+    if (inkBlocked()) return toast('선생님이 지금은 필기를 잠가뒀어요');
+    const old = pageItems().filter(k => k.dv && canEdit(k)).map(k => k.id), keep = pageItems().filter(k => k.sym === 'bar' && !old.includes(k.id));
+    const add = [], x0 = 0.07, x1 = 0.93, base = { sym: 'bar', c: st.noteColor, w: 0, a: 1, sid: ys.get('current'), pg: st.page, by: app.me.id, dv: 1 };
+    for (const e of systems(s.paper, st.H / st.W || PAPER_A)) {
+      if (keep.some(k => Math.abs(k.p[1] - e.y) < e.g)) continue;
+      for (let i = 1; i <= n; i++) add.push({ ...base, id: uid(), p: [Math.round((x0 + (x1 - x0) * i / n) * 1e4) / 1e4, e.y], g: e.g, hh: e.hh });
+    }
+    if (!add.length) return toast('모든 단에 이미 마디선이 있어요. 지우고 다시 나눌 수 있어요');
+    doc.transact(() => {
+      const arr = strokes.toArray(); for (let i = arr.length - 1; i >= 0; i--) if (old.includes(arr[i].id)) strokes.delete(i, 1);
+      strokes.push(add);
+    }, INK);
+  }
+
+  // ── 코드 펜: 이 도구로 쓴 획만 모아서, 잠깐 멈추면 코드 글자로 바꿈 (보통 펜 필기는 절대 건드리지 않음) ──
+  const CHORD_WAIT = 900;
+  let grp = null, lastChord = null, unread = null, pop = null; // grp: 쓰는 중인 코드 { sid, pg, recs, base?, box } · lastChord: 방금 바뀐 코드(이어 쓰기·되돌리기용)
+  const chordSrc = new Map(); // 코드 글자 id → 원래 손글씨 (이 기기에서 바꾼 것만)
+  const boxOf = ps => { let x0 = 9, y0 = 9, x1 = -9, y1 = -9; for (const p of ps) for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); } return { x0, y0, x1, y1 }; };
+  const gapTo = (a, b) => ({ x: Math.max(b.x0 - a.x1, a.x0 - b.x1, 0), y: Math.max(b.y0 - a.y1, a.y0 - b.y1, 0) });
+  const joins = (box, nb) => { const hh = Math.max(box.y1 - box.y0, 0.022), g = gapTo(box, nb); return g.x < Math.max(hh, 0.028) && g.y < hh * 0.6; };
+  function chordStroke(rec) {
+    const nb = boxOf([rec.p]);
+    if (grp && !(grp.sid === rec.sid && grp.pg === rec.pg && joins(grp.box, nb))) flushChord(); // 떨어진 곳 = 다음 코드
+    if (!grp && unread && Date.now() - unread.at < 20000 && unread.g.sid === rec.sid && unread.g.pg === rec.pg && joins(unread.g.box, nb)) grp = unread.g; // 못 읽은 글씨에 이어 쓰면 합쳐서 다시
+    unread = null;
+    if (!grp) {
+      grp = { sid: rec.sid, pg: rec.pg, recs: [], box: nb };
+      // 'F'까지 쓰고 멈췄다가 '#m7'을 이어 쓴 경우: 방금 바뀐 글자와 합쳐서 다시 읽음
+      const L = lastChord, k = L && Date.now() - L.at < 20000 && pageItems().find(z => z.id === L.id);
+      if (k && k.sid === rec.sid && k.pg === rec.pg) {
+        const tb = chordBox(k), hh = L.box.y1 - L.box.y0;
+        if (nb.x0 > tb.x0 + (tb.x1 - tb.x0) * 0.5 && nb.x0 - Math.max(tb.x1, L.box.x1) < hh * 0.6 && gapTo(tb, nb).y < hh * 0.4) {
+          const dx = nb.x0 < L.box.x1 ? Math.min(0, tb.x1 - L.box.x1) : 0, dy = (tb.y0 + tb.y1) / 2 - (L.box.y0 + L.box.y1) / 2; // 손글씨를 글자 자리로 옮겨서 이어 붙임
+          grp.base = { id: k.id, src: L.src, ps: L.src.map(z => z.p.map((v, i) => v + (i % 2 ? dy : dx))), k };
+        }
+      }
+    }
+    grp.recs.push(rec); grp.box = boxOf(grp.recs.map(z => z.p));
+    armChord();
+  }
+  function armChord() { if (!grp) return; clearTimeout(grp.t); const g = grp; g.t = setTimeout(() => { if (grp === g && !st.drawing) flushChord(); }, CHORD_WAIT); }
+  function flushChord() { const g = grp; grp = null; if (g) { clearTimeout(g.t); convertChord(g); } }
+  async function convertChord(g) {
+    try { await loadChordNet(); } catch { return; }
+    const live = new Set(strokes.toArray().map(k => k.id)), recs = g.recs.filter(k => live.has(k.id)); // 그 사이 지우거나 되돌린 획은 빼고
+    if (!recs.length || inkBlocked() || !scores.has(g.sid)) return;
+    const base = g.base && live.has(g.base.id) ? g.base : null;
+    let r; try { r = readChord([...(base ? base.ps : []), ...recs.map(k => k.p)]); } catch (e) { console.warn('chord', e); return; }
+    const src = [...(base ? base.src : []), ...recs], box = boxOf([...(base ? base.ps : []), ...recs.map(k => k.p)]), alt = r.list.slice(0, 4).map(z => z.txt);
+    const ctx = { ids: recs.map(k => k.id), baseId: base?.id, src, box, sid: g.sid, pg: g.pg, alt, at: base ? base.k : null };
+    const here = () => st.tool === 'chord' && g.sid === ys.get('current') && g.pg === st.page && !st.drawing && !grp;
+    if (!r.ok) { unread = { g, at: Date.now() }; if (here()) showPop({ box, alt, title: '코드로 읽기 어려워요', pick: t => putChord(ctx, t) }); return; }
+    const id = putChord(ctx, alt[0]);
+    if (here()) openFix(id, true);
+  }
+  // 손글씨 획을 지우고 그 자리에 코드 글자를 둠 (한 번에 되돌릴 수 있게 한 묶음으로)
+  function putChord(c, txt) {
+    const s = scores.get(c.sid), id = uid(), all = strokes.toArray(), page = all.filter(k => k.sid === c.sid && k.pg === c.pg);
+    let x = c.box.x0, y = c.box.y1, sz;
+    if (c.at) { x = c.at.p[0]; y = c.at.p[1]; sz = c.at.sz; }
+    else if (s?.kind === 'staff') {
+      // 오선지: 크기를 고르게, 단 바로 위 같은 높이에 나란히
+      sz = 0.027;
+      let best = null;
+      for (const e of systems(s.paper, PAPER_A)) { const d = Math.abs((c.box.y0 + c.box.y1) / 2 - (e.y - 2.5 * e.g)); if (d < 4 * e.g && (!best || d < best.d)) best = { by: e.y - 2 * e.g, d }; }
+      if (best) y = best.by;
+    } else {
+      // PDF·사진: 쓴 크기대로, 옆 코드와 비슷하면 크기·높이를 맞춤
+      sz = Math.min(0.05, Math.max(0.014, (c.box.y1 - c.box.y0) * 1.1));
+      const nb = page.filter(k => k.txt && Math.abs(k.p[1] - y) < sz * 0.7 && k.sz / sz > 0.6 && k.sz / sz < 1.6).sort((a, b) => Math.abs(a.p[0] - x) - Math.abs(b.p[0] - x))[0];
+      if (nb) { sz = nb.sz; y = nb.p[1]; }
+    }
+    const k = { id, sid: c.sid, pg: c.pg, txt, alt: c.alt, p: [x, y], sz, c: c.src[0]?.c || st.noteColor, w: 0, a: 1, by: app.me.id };
+    k.p[0] = Math.max(0.005, Math.min(k.p[0], 0.995 - chordW(k)));
+    doc.transact(() => {
+      for (let i = all.length - 1; i >= 0; i--) if (c.ids.includes(all[i].id) || all[i].id === c.baseId) strokes.delete(i, 1);
+      strokes.push([k]);
+    }, INK);
+    unread = null; chordSrc.set(id, c.src); lastChord = { id, src: c.src, box: c.box, at: Date.now() };
+    return id;
+  }
+  function setChord(id, txt) {
+    const i = strokes.toArray().findIndex(k => k.id === id); if (i < 0) return;
+    const k = strokes.get(i); if (k.txt === txt) return;
+    if (lastChord?.id === id) lastChord = null; // 고친 코드는 다시 읽지 않음
+    const n = { ...k, txt, alt: [...new Set([...(k.alt || []), txt])].slice(-5) };
+    doc.transact(() => { strokes.delete(i, 1); strokes.insert(i, [n]); }, INK);
+  }
+  function openFix(id, fresh) {
+    const k = strokes.toArray().find(z => z.id === id); if (!k) return;
+    const src = chordSrc.get(id);
+    showPop({ id, box: chordBox(k), alt: k.alt || [], now: k.txt, auto: fresh, pick: t => setChord(id, t), type: k.txt,
+      ink: src ? () => { doc.transact(() => { const i = strokes.toArray().findIndex(z => z.id === id); if (i < 0) return; strokes.delete(i, 1); strokes.push(src.map(z => ({ ...z, id: uid() }))); }, INK); lastChord = null; } : null });
+  }
+  // 코드 고치기 말풍선: 다른 후보 · 직접 입력 · 손글씨로
+  function hidePop() { if (pop) { clearTimeout(pop.t); pop.el.remove(); pop = null; } }
+  function showPop(o) {
+    hidePop();
+    const pick = t => { hidePop(); o.pick(t); };
+    const el = h('div', { class: 'chord-pop', role: 'dialog', 'aria-label': '코드 고치기', onpointerdown: e => e.stopPropagation() });
+    const row = h('div', { class: 'chord-row' },
+      ...o.alt.slice(0, 5).map(t => h('button', { class: 'chip' + (t === o.now ? ' active' : ''), onclick: () => pick(t) }, prettyChord(t))),
+      h('button', { class: 'chip', onclick: () => ask() }, '직접 입력'),
+      o.ink ? h('button', { class: 'chip', onclick: () => { hidePop(); o.ink(); } }, '손글씨로') : null,
+      h('button', { class: 'icon-btn sm', 'aria-label': '닫기', html: icon('x', 16), onclick: hidePop }));
+    const ask = async () => { hidePop(); const t = cleanChord(await promptDialog({ title: '코드 입력', value: o.type || o.alt[0] || '' })); if (t) o.pick(t); };
+    if (o.title) el.append(h('div', { class: 'chord-title' }, o.title));
+    el.append(row); wrap.append(el);
+    pop = { el, id: o.id };
+    // 쓸 자리를 가리지 않게 코드 위쪽에, 위가 좁으면 아래에. 보이는 화면 안으로
+    const W = st.W, w = el.offsetWidth, hh = el.offsetHeight, lo = view.scrollLeft - wrap.offsetLeft + view.offsetLeft + 4, hi = lo + view.clientWidth - w - 8;
+    let top = o.box.y0 * W - hh - 10; if (top < Math.max(0, view.scrollTop - 12)) top = o.box.y1 * W + 12;
+    el.style.left = Math.max(Math.min(lo, 0), Math.min(o.box.x0 * W, Math.max(0, Math.min(hi, W - w)))) + 'px'; el.style.top = top + 'px';
+    if (o.auto) pop.t = setTimeout(hidePop, 7000);
+  }
+  const chordAt = ([x, y]) => pageItems().reverse().find(k => { if (!k.txt || !canEdit(k)) return false; const b = chordBox(k), m = 0.006; return x > b.x0 - m && x < b.x1 + m && y > b.y0 - m && y < b.y1 + m; });
+  strokes.observe(() => { if (pop?.id && !strokes.toArray().some(k => k.id === pop.id)) hidePop(); });
+
   async function renameCur() {
     const s = cur(); if (!s) return;
     const name = await promptDialog({ title: '악보 이름', value: s.name });
@@ -268,7 +446,7 @@ export function initScore(pane) {
   }
 
   function openColors(anchor) {
-    const sw = h('div', { class: 'swatches' }, ...COLORS.map(c => h('button', { class: 'sw' + (c === st.color ? ' active' : ''), style: `background:${c}`, 'aria-label': c, onclick: e => { if (st.tool === 'note') st.noteColor = c; else st.color = c; paintSwatch(); if (st.tool === 'hand' || st.tool === 'eraser') setTool('pen'); for (const b of sw.children) b.classList.toggle('active', b === e.currentTarget); } })));
+    const sw = h('div', { class: 'swatches' }, ...COLORS.map(c => h('button', { class: 'sw' + (c === (inkTool() ? st.noteColor : st.color) ? ' active' : ''), style: `background:${c}`, 'aria-label': c, onclick: e => { if (inkTool()) st.noteColor = c; else st.color = c; paintSwatch(); if (st.tool === 'hand' || st.tool === 'eraser') setTool('pen'); for (const b of sw.children) b.classList.toggle('active', b === e.currentTarget); } })));
     const wd = h('div', { class: 'widths' }, ...[1.5, 3, 5, 8].map(w => h('button', { class: 'wbtn' + (w === st.width ? ' active' : ''), onclick: e => { st.width = w; paintSwatch(); for (const b of wd.children) b.classList.toggle('active', b === e.currentTarget); } }, h('i', { style: `height:${w}px` }))));
     menu(anchor, [{ title: '색' }, { el: sw }, { title: '굵기' }, { el: wd }], { align: 'right' });
   }
@@ -347,6 +525,8 @@ export function initScore(pane) {
   // ── 렌더링 ──
   async function render() {
     const s = cur();
+    if (grp && (grp.sid !== ys.get('current') || grp.pg !== st.page)) flushChord();
+    hidePop();
     const token = ++st.token;
     empty.hidden = !!s; view.hidden = !s; bar.classList.toggle('disabled', !s);
     if (!!app.scoreOpen !== !!s) { app.scoreOpen = !!s; emit('score-open'); } // 악보를 띄우면 악보 칸을 넓게 (layout.js)
@@ -409,6 +589,7 @@ export function initScore(pane) {
   }
   function drawStroke(ctx, k, W = st.W) {
     if (k.sym) return drawSym(ctx, k, W);
+    if (k.txt) return drawChord(ctx, k, W);
     const p = k.p;
     if (!p || p.length < 2) return;
     // Apple Pencil 필압: 점마다 굵기가 달라짐
@@ -465,6 +646,13 @@ export function initScore(pane) {
     try { ink.setPointerCapture(e.pointerId); } catch {}
     if (st.tool === 'eraser') { st.erasing = e.pointerId; eraseAt(pt(e)); return; }
     if (st.tool === 'note') { st.placing = { pid: e.pointerId, k: makeSym(pt(e)) }; st.ghost = null; reqInk(); return; }
+    if (st.tool === 'bar') { const at = pt(e); st.placing = { pid: e.pointerId, at, k: makeBar(at) }; st.ghost = null; reqInk(); return; }
+    if (st.tool === 'chord') {
+      hidePop(); if (grp) clearTimeout(grp.t);
+      const at = pt(e);
+      st.drawing = { id: uid(), pid: e.pointerId, sid: ys.get('current'), pg: st.page, c: st.noteColor, w: 2.4, a: 1, p: at, by: app.me.id, sent: 0, f: null, t: performance.now(), chord: true, hit: grp ? null : chordAt(at)?.id };
+      reqInk(); return; // 톡 누르기일 수 있어서, 움직이기 시작하면 상대에게 보냄
+    }
     const marker = st.tool === 'marker';
     st.drawing = { id: uid(), pid: e.pointerId, sid: ys.get('current'), pg: st.page, c: st.color, w: marker ? st.width * 5 : st.width, a: marker ? 0.35 : 1, p: pt(e), by: app.me.id, sent: 0,
       f: !marker && e.pointerType === 'pen' ? [fq(e.pressure)] : null, t: performance.now() };
@@ -478,11 +666,11 @@ export function initScore(pane) {
       return;
     }
     if (st.erasing === e.pointerId) { eraseAt(pt(e)); return; }
-    if (st.placing?.pid === e.pointerId) { st.placing.k = makeSym(pt(e)); reqInk(); return; }
+    if (st.placing?.pid === e.pointerId) { st.placing.k = st.placing.at ? makeBar(pt(e), cur()?.kind === 'staff' ? null : st.placing.at) : makeSym(pt(e)); reqInk(); return; }
     const d = st.drawing;
     if (!d) {
       // Apple Pencil 호버(지원 iPad)·마우스: 음표가 찍힐 자리를 미리 보여줌
-      if (st.tool === 'note' && e.pointerType !== 'touch' && !e.buttons) { st.ghost = makeSym(pt(e)); reqInk(); }
+      if ((st.tool === 'note' || st.tool === 'bar') && e.pointerType !== 'touch' && !e.buttons) { st.ghost = st.tool === 'bar' ? makeBar(pt(e)) : makeSym(pt(e)); reqInk(); }
       return;
     }
     if (d.pid !== e.pointerId) return;
@@ -499,7 +687,8 @@ export function initScore(pane) {
       const [x, y] = pt(ev), n = d.p.length;
       if (Math.hypot(x - d.p[n - 2], y - d.p[n - 1]) > 0.0012) { d.p.push(x, y); if (d.f) d.f.push(fq(ev.pressure)); moved = true; }
     }
-    if (moved) armStraight();
+    if (moved && !d.chord) armStraight();
+    if (d.chord && !moved && d.p.length < 4) return;
     sendLive(); reqInk();
   });
   const end = e => {
@@ -507,16 +696,23 @@ export function initScore(pane) {
     if (st.erasing === e.pointerId) { st.erasing = null; return; }
     if (st.placing?.pid === e.pointerId) {
       const k = st.placing.k; st.placing = null;
-      if (e.type === 'pointerup' && k) doc.transact(() => strokes.push([{ ...k, id: uid(), sid: ys.get('current'), pg: st.page, by: app.me.id }]), INK);
+      const dup = k?.sym === 'bar' && pageItems().some(z => z.sym === 'bar' && z.p[0] === k.p[0] && z.p[1] === k.p[1]); // 같은 자리에 겹쳐 찍지 않음
+      if (e.type === 'pointerup' && k && !dup) doc.transact(() => strokes.push([{ ...k, id: uid(), sid: ys.get('current'), pg: st.page, by: app.me.id }]), INK);
       reqInk(); return;
     }
     const d = st.drawing;
     if (!d || d.pid !== e.pointerId) return;
     st.drawing = null; clearTimeout(st.straightT);
+    if (d.chord) {
+      const b = boxOf([d.p]), tap = Math.max(b.x1 - b.x0, b.y1 - b.y0) < 0.005;
+      if (tap && !grp) { app.net.eph({ t: 'ink-end', id: d.id }); reqInk(); if (d.hit) openFix(d.hit); return; } // 코드 글자를 톡 = 고치기, 빈 곳을 톡 = 아무 일 없음
+      if (e.type === 'pointercancel') { app.net.eph({ t: 'ink-end', id: d.id }); armChord(); reqInk(); return; }
+    }
     const rec = { id: d.id, sid: d.sid, pg: d.pg, c: d.c, w: d.w, a: d.a, p: d.p, by: d.by };
     if (d.f && d.f.length * 2 === d.p.length && Math.max(...d.f) - Math.min(...d.f) > 0.04) rec.f = d.f; // 필압이 실제로 있을 때만
     doc.transact(() => strokes.push([rec]), INK);
     app.net.eph({ t: 'ink-end', id: d.id });
+    if (d.chord) chordStroke(rec);
     reqInk();
   };
   ink.addEventListener('pointerup', end);
@@ -544,6 +740,7 @@ export function initScore(pane) {
   }
   // 음표 도장: 오선지면 가장 가까운 줄·칸에 맞추고, 기둥 방향·덧줄을 정함
   function makeSym([x, y]) {
+    if (st.sym === 'bar') return makeBar([x, y]);
     const s = cur(), sym = st.sym, base = { sym, c: st.noteColor, w: 0, a: 1 };
     if (s?.kind === 'staff') {
       const L = paperLayout(s.paper, st.H / st.W || PAPER_A);
@@ -555,7 +752,6 @@ export function initScore(pane) {
       }
       if (best) {
         const { sv } = best, g = sv.g;
-        if (sym === 'bar') return { ...base, p: [x, sv.y], g, hh: 4 * g };
         let k = sym === 'r4' || sym === 'r8' ? 4 : Math.round((y - sv.y) / (g / 2));
         k = Math.max(-8, Math.min(16, k));
         const lg = [];
@@ -595,6 +791,7 @@ export function initScore(pane) {
     const arr = strokes.toArray(), del = [];
     arr.forEach((k, i) => {
       if (k.sid !== sid || k.pg !== st.page || (!canLead() && k.by !== app.me.id)) return;
+      if (k.txt) { const b = chordBox(k); if (x > b.x0 - r && x < b.x1 + r && y > b.y0 - r && y < b.y1 + r) del.push(i); return; }
       if (k.sym) { const cy = k.sym === 'bar' ? k.p[1] + (k.hh || 0) / 2 : k.p[1]; if (Math.abs(k.p[0] - x) < r + k.g && Math.abs(cy - y) < r + (k.sym === 'bar' ? (k.hh || 0) / 2 : k.g * 1.2)) del.push(i); return; }
       for (let j = 0; j < k.p.length; j += 2) if (Math.hypot(k.p[j] - x, k.p[j + 1] - y) < r + k.w / 2000) { del.push(i); return; }
     });

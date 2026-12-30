@@ -89,6 +89,8 @@ const P = {
   shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0"/>',
   pen: '<path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3"/>',
+  chord: '<path d="M12.5 8.6a5.2 5.2 0 1 0 0 7.8"/><path d="M15 5h5.5L17 12.5"/>',
+  bar: '<path d="M3 7h18M3 12h18M3 17h18" stroke-width="1.1"/><path d="M12 7v10" stroke-width="2.6"/>',
   marker: '<path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
   eraser: '<path d="M8 20h12M5 15l9-9 5 5-9 9H7z"/>',
   undo: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2"/>',

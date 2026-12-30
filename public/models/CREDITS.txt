@@ -1,0 +1,24 @@
+chord.bin — RawfiRoom 코드 손글씨 읽기 모델 (약 23만 개 가중치, int8)
+
+학습 자료
+- UJI Pen Characters (Version 2), CC BY 4.0
+  F. Prat, M. J. Castro, D. Llorens, A. Marzal, J. M. Vilar. UCI Machine Learning Repository, 2008.
+  https://archive.ics.uci.edu/dataset/177/uji+pen+characters+version+2
+  바꾼 점: 코드에 쓰는 글자만 골라, 같은 사람의 글자를 이어 붙여 코드 모양으로 만들어 학습함.
+- 손글씨 글꼴 (SIL Open Font License 1.1 등 공개 글꼴, Fontsource 배포본). 글꼴 파일은 넣지 않고 글자 모양만 학습에 씀:
+  amatic-sc, annie-use-your-telescope, architects-daughter, bad-script, beth-ellen, bilbo, borel, caveat-brush, 
+  caveat, cedarville-cursive, comforter, comic-neue, coming-soon, covered-by-your-grace, crafty-girls, 
+  cute-font, dawning-of-a-new-day, dekko, delicious-handrawn, delius-swash-caps, delius, east-sea-dokdo, 
+  edu-nsw-act-foundation, edu-qld-beginner, edu-sa-beginner, edu-tas-beginner, edu-vic-wa-nt-beginner, 
+  fuzzy-bubbles, gaegu, gamja-flower, give-you-glory, gloria-hallelujah, gluten, gochi-hand, grape-nuts, 
+  hachi-maru-pop, handlee, hi-melody, homemade-apple, indie-flower, itim, just-another-hand, 
+  just-me-again-down-here, kalam, klee-one, kodchasan, kolker-brush, kristi, la-belle-aurore, licorice, 
+  life-savers, liu-jian-mao-cao, long-cang, love-ya-like-a-sister, loved-by-the-king, mali, mansalva, 
+  marck-script, merienda, mynerve, nanum-brush-script, nanum-gothic-coding, nanum-pen-script, nerko-one, 
+  neucha, nothing-you-could-do, ole, oooh-baby, over-the-rainbow, pangolin, patrick-hand-sc, patrick-hand, 
+  permanent-marker, playpen-sans, poor-story, rancho, redacted-script, reenie-beanie, rock-salt, ruge-boogie, 
+  schoolbell, sedgwick-ave, send-flowers, shadows-into-light-two, shadows-into-light, shantell-sans, 
+  short-stack, square-peg, sriracha, sue-ellen-francisco, sunshiney, swanky-and-moo-moo, the-girl-next-door, 
+  twinkle-star, unkempt, vibur, waiting-for-the-sunrise, walter-turncoat, waterfall, yomogi, zen-kurenaido, 
+  zeyada, zhi-mang-xing
+- #, /, +, △, ø 와 한국식 7 은 프로그램으로 만들어 낸 모양을 함께 씀.

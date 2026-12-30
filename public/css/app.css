@@ -1066,3 +1066,9 @@ body.tablet .room.focus .tab-pane[data-pane="glp"] { padding-bottom: 0; }
 }
 /* 큰 영상 칸(.tile.main)에 화면 틀(.main)의 여백·칸 나누기가 섞여 들어가 영상이 작아지던 것 */
 .room .stage .stage-main .tile.main { padding: 0; gap: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+
+/* ── 코드 펜: 코드 고치기 말풍선 (악보 종이 위) ── */
+.chord-pop { position: absolute; z-index: 5; padding: 6px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line2); box-shadow: 0 10px 28px rgba(0,0,0,.45); color: var(--text); touch-action: manipulation; }
+.chord-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: min(460px, calc(100vw - 48px)); }
+.chord-row .chip { min-height: 38px; font-weight: 600; }
+.chord-title { padding: 2px 6px 6px; font-size: 13px; color: var(--muted); }
